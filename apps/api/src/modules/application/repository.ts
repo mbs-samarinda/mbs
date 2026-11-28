@@ -90,8 +90,11 @@ export async function isNikTaken(tx: Transaction, cycleId: string, schoolId: str
 }
 
 /**
- * The same child at the same school, still open, in some other cycle. Only one
- * cycle is open per school at a time, so such a row is always already committed.
+ * The same child at the same school, still open, in some other cycle. The same
+ * rows the committee carries over, so what it sees and what a family may do
+ * agree. Only one cycle is OPEN at a time, so a submit meets no other cycle's
+ * uncommitted row; the worst race is staff ending the earlier one at that
+ * moment, and the family retries.
  */
 export async function isNikOpenInAnotherCycle(
   tx: Transaction,
