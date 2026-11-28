@@ -104,16 +104,19 @@ function Carried() {
             <Link
               to="/pendaftar/$applicationId"
               params={{ applicationId: row.id }}
-              className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5 hover:bg-muted/50"
+              className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 py-2.5 hover:bg-muted/50"
             >
-              <Tile name={row.childName} school={row.schoolKey} size="sm" />
-              <span className="min-w-0 flex-1 truncate text-sm font-medium">{row.childName}</span>
-              <span className="text-sm text-muted-foreground tabular-nums">
-                {row.registrationNumber}
+              <span className="row-span-2">
+                <Tile name={row.childName} school={row.schoolKey} size="sm" />
               </span>
-              <Stage stage={row.stage} needsCommittee={row.needsCommittee} />
-              <span className="text-sm text-muted-foreground">
-                {formatAgo(row.lastActivity.at)}
+              <span className="truncate text-sm font-medium" title={row.childName}>
+                {row.childName}
+              </span>
+              <span className="row-span-2">
+                <Stage stage={row.stage} needsCommittee={row.needsCommittee} />
+              </span>
+              <span className="truncate text-xs text-muted-foreground">
+                {row.registrationNumber} · {formatAgo(row.lastActivity.at)}
               </span>
             </Link>
           </li>
