@@ -336,7 +336,7 @@ function EarlierFix({ document }: { document: DocumentToReview }) {
     <div className="grid gap-1 border-l-2 border-border pl-3">
       <p className="text-xs font-medium text-muted-foreground">
         Unggahan ke-{document.previous.attempt}, diminta diperbaiki{" "}
-        {formatWaited(document.previous.sentAt)}:
+        {formatWaited(document.previous.sentAt)} lalu:
       </p>
       <p className="line-clamp-4 max-w-prose text-sm text-pretty wrap-anywhere whitespace-pre-line">
         {document.previous.reason}
@@ -367,7 +367,7 @@ function Document({
           <span className="text-lg font-semibold wrap-anywhere">
             {DOCUMENT_LABELS[document.type]}
             {!document.required && (
-              <span className="pl-2 text-sm font-normal text-muted-foreground">opsional</span>
+              <span className="pl-2 text-sm font-normal text-muted-foreground"> opsional</span>
             )}
           </span>
         </div>

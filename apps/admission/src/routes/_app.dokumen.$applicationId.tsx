@@ -62,7 +62,7 @@ function Documents() {
     }
   }, [page.stage, applicationId, navigate]);
 
-  const toFix = page.documents.filter((document) => document.state === "NEEDS_FIX");
+  const toFix = page.documents.filter((document) => document.reopened);
   const fixing = toFix.length > 0;
   // While fixing, the page is only about the reopened documents: the rest are
   // settled and the interview mode was chosen before the first submit.
@@ -142,15 +142,19 @@ function Queue({
                 <span className="pr-2 text-muted-foreground tabular-nums">{index + 1}.</span>
                 {label(document)}
                 {!document.required && (
-                  <span className="pl-2 text-sm font-normal text-muted-foreground">opsional</span>
+                  <span className="pl-2 text-sm font-normal text-muted-foreground"> opsional</span>
                 )}
               </span>
               <StateMark document={document} />
             </button>
             {open && (
               <>
-                {document.reason && <Reason text={document.reason} />}
-                {document.state === "NEEDS_FIX" && (
+                {/* After the re-upload the note is on the earlier file, and the
+                    family still needs to read what it was asked to change. */}
+                {(document.reason ?? document.previous?.reason) && (
+                  <Reason text={document.reason ?? document.previous!.reason} />
+                )}
+                {document.reopened && document.previous && (
                   <p className="text-sm text-muted-foreground">
                     Yang kamu kirim sebelumnya tetap kami simpan.
                   </p>
@@ -494,10 +498,9 @@ function Send({
 
   return (
     <>
-      {!fixing && (
-        <p className="text-sm text-muted-foreground tabular-nums">
-          {left === 0 ? "Semua dokumen wajib sudah ada." : `Sisa ${left} dokumen wajib.`}
-        </p>
+      {/* Only the good news. What is still missing is said once, by the bar below. */}
+      {!fixing && left === 0 && (
+        <p className="text-sm text-muted-foreground">Semua dokumen wajib sudah ada.</p>
       )}
       <div className="sticky bottom-0 -mx-[min(1.25rem,6vw)] grid gap-2 border-t border-border bg-background px-[min(1.25rem,6vw)] pt-3 pb-4">
         {tried && !ready && (

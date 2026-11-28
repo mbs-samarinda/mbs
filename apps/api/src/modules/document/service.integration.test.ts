@@ -451,6 +451,43 @@ describe("the committee checking documents", () => {
     await upload(application.id, REQUIRED[0]!);
   });
 
+  it("stays a fix round after the family re-uploads", async () => {
+    const application = await register();
+    await sendEverything(application.id);
+    const open = await review(application.id);
+    await document.sendDocumentResult(
+      db,
+      staff,
+      {
+        applicationId: application.id,
+        marks: [
+          {
+            documentId: open.documents[0]!.documentId,
+            decision: "NEEDS_FIX",
+            reason: "Terpotong.",
+          },
+          { documentId: open.documents[1]!.documentId, decision: "VERIFIED" },
+        ],
+        idempotencyKey: crypto.randomUUID(),
+      },
+      {},
+      OUTBOX,
+    );
+    await upload(application.id, REQUIRED[0]!);
+
+    const { documents } = await page(application.id);
+    expect(documents.filter((row) => row.reopened).map((row) => row.type)).toEqual([REQUIRED[0]]);
+    // The verified one is still closed, so it cannot be swapped after the fix.
+    await expect(
+      document.beginDocumentUpload(
+        db,
+        files,
+        { userId: "family-1" },
+        { applicationId: application.id, type: REQUIRED[1]!, ...FILE },
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
   it("keeps both uploads, and the fix request stays on the first", async () => {
     const application = await register();
     await sendEverything(application.id);

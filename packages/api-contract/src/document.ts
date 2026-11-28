@@ -39,6 +39,11 @@ export const FamilyDocument = z.object({
   sentAt: At.nullable(),
   /** The committee's words, only while this document needs a fix. */
   reason: z.string().nullable(),
+  /**
+   * The committee sent this one back and has not seen it again. It stays true
+   * after the family re-uploads, so the page knows it is still a fix round.
+   */
+  reopened: z.boolean(),
   /** 0 before the first upload. */
   attempt: z.int().nonnegative(),
   previous: EarlierUpload.nullable(),

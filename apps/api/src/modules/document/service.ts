@@ -69,6 +69,18 @@ function earlier(list: readonly Upload[]): EarlierUpload | null {
   return { attempt: list.length - 1, sentAt: before.sentAt.toISOString(), reason: before.reason };
 }
 
+/**
+ * A document the committee sent back and has not seen again. It stays reopened
+ * across the family's re-upload, so the page keeps showing only the fix round
+ * and no settled document can be replaced behind the committee's back.
+ */
+function isReopened(list: readonly Upload[]) {
+  const newest = list.at(-1);
+  if (!newest) return false;
+  if (newest.decision === "NEEDS_FIX") return true;
+  return newest.decision === null && list.at(-2)?.decision === "NEEDS_FIX";
+}
+
 function documentState(
   newest: Upload | undefined,
   familyHoldsIt: boolean,
@@ -112,6 +124,7 @@ export async function loadDocumentsPage(
           url: newest ? await files.signDownload(newest) : null,
           sentAt: newest?.sentAt.toISOString() ?? null,
           reason: newest?.decision === "NEEDS_FIX" ? newest.reason : null,
+          reopened: isReopened(list),
           attempt: list.length,
           previous: earlier(list),
         };
@@ -131,10 +144,8 @@ async function openTypes(db: Database, applicationId: string) {
     listUploads(db, applicationId),
   ]);
   const grouped = byType(uploads);
-  const needFix = requirements.filter(
-    ({ type }) => grouped.get(type)?.at(-1)?.decision === "NEEDS_FIX",
-  );
-  const open = needFix.length > 0 ? needFix : requirements;
+  const reopened = requirements.filter(({ type }) => isReopened(grouped.get(type) ?? []));
+  const open = reopened.length > 0 ? reopened : requirements;
   return new Set(open.map(({ type }) => type));
 }
 
