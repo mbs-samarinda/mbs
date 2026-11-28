@@ -83,7 +83,14 @@ function Documents() {
         <h1 tabIndex={-1} className="text-xl font-semibold outline-none">
           Dokumen
         </h1>
-        <p className="text-sm wrap-anywhere text-muted-foreground">{page.childName}</p>
+        {/* Two lines at most: a 200-character name pushed the first document
+            off a 320 px screen. */}
+        <p
+          className="line-clamp-2 text-sm wrap-anywhere text-muted-foreground"
+          title={page.childName}
+        >
+          {page.childName}
+        </p>
         <p className="text-sm text-muted-foreground tabular-nums">
           Nomor pendaftaran{" "}
           <span className="font-medium text-foreground">{page.registrationNumber}</span>

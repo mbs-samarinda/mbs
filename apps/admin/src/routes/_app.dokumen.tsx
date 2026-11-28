@@ -226,10 +226,14 @@ function Pane({ applicationId }: { applicationId: string }) {
             {review.childName}
           </Link>
         </h2>
-        <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
+        <p className="flex min-w-0 flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
           <SchoolMark school={review.schoolKey} />
           <span className="tabular-nums">{review.registrationNumber}</span>
-          <span className="wrap-anywhere">Wali {review.guardianName}</span>
+          {/* Secondary: a guardian's full name is on the child's page, and
+              wrapping it here pushed the whole review off the screen. */}
+          <span className="min-w-0 flex-1 basis-40 truncate" title={review.guardianName}>
+            Wali {review.guardianName}
+          </span>
         </p>
       </div>
 
@@ -254,6 +258,7 @@ function Pane({ applicationId }: { applicationId: string }) {
                   className={cn(
                     "flex max-w-full min-w-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-muted-foreground hover:bg-muted",
                     document.type === current.type && "bg-muted font-medium text-foreground",
+                    mark && document.type !== current.type && "bg-muted/40",
                   )}
                 >
                   <span className="min-w-0 truncate">{DOCUMENT_LABELS[document.type]}</span>
