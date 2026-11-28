@@ -166,7 +166,7 @@ function Queue({
                     Yang kamu kirim sebelumnya tetap kami simpan.
                   </p>
                 )}
-                <Preview document={document} />
+                <Preview key={document.url ?? "none"} document={document} />
                 <Picker page={page} document={document} accountId={accountId} />
               </>
             )}
@@ -319,14 +319,17 @@ function Picker({
         applicationId: page.applicationId,
         type: document.type,
         token: signed.token,
-        idempotencyKey: crypto.randomUUID(),
       });
     },
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: ["documents", accountId, page.applicationId] }),
   });
 
-  async function choose(file: File | undefined) {
+  async function choose(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    // Cleared straight away, or picking the same file again after a failure
+    // fires no change event and the button looks dead.
+    input.value = "";
     if (!file) return;
     setProblem(null);
     const ready = await prepare(file, DOCUMENT_MAX_BYTES);
@@ -350,14 +353,14 @@ function Picker({
         accept="image/*"
         capture="environment"
         className="sr-only"
-        onChange={(event) => void choose(event.target.files?.[0])}
+        onChange={(event) => void choose(event.target)}
       />
       <input
         ref={picker}
         type="file"
         accept="image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf"
         className="sr-only"
-        onChange={(event) => void choose(event.target.files?.[0])}
+        onChange={(event) => void choose(event.target)}
       />
       <div className="flex flex-col gap-2 sm:flex-row">
         <Button

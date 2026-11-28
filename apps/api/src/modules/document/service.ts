@@ -19,13 +19,19 @@ import {
   type WaitingApplicationPage,
 } from "@mbs/api-contract";
 import type { Database } from "@mbs/db";
-import { DOCUMENT_CONTENT_TYPES, DOCUMENT_MAX_BYTES, isSchoolKey } from "@mbs/school-config";
+import {
+  DOCUMENT_CONTENT_TYPES,
+  DOCUMENT_LABELS,
+  DOCUMENT_MAX_BYTES,
+  isSchoolKey,
+} from "@mbs/school-config";
 
 import {
   AlreadyHandledError,
   DocumentsIncompleteError,
   ForbiddenError,
   IllegalTransitionError,
+  isUniqueViolation,
   NotFoundError,
 } from "../../errors.ts";
 import { runCommand, type RequestMeta } from "../application/service.ts";
@@ -48,10 +54,11 @@ import {
 
 const STAGE = "REGISTRATION";
 
+const REASON_MAX = COMMAND_PAYLOADS.REQUEST_DOCUMENT_FIX.shape.reason.maxLength!;
+
 /**
- * The newest upload of each type and the one before it. A document's state is
- * read from these two rows, never stored, so a re-upload can never leave a
- * stale status behind.
+ * Every upload of one type, oldest first. A document's state is read from this
+ * list, never stored, so a re-upload can never leave a stale status behind.
  */
 function byType(uploads: readonly Upload[]) {
   const grouped = new Map<string, Upload[]>();
@@ -63,22 +70,31 @@ function byType(uploads: readonly Upload[]) {
   return grouped;
 }
 
+/**
+ * The newest upload the committee has decided. Everything after it is what the
+ * family has sent since, which can be more than one file: a family may replace
+ * its photo twice before pressing Kirim.
+ */
+function lastDecided(list: readonly Upload[]) {
+  return list.findLast((upload) => upload.decision !== null);
+}
+
+/** The fix request still on screen: the one the family is answering. */
 function earlier(list: readonly Upload[]): EarlierUpload | null {
-  const before = list.at(-2);
-  if (!before || before.reason === null) return null;
-  return { attempt: list.length - 1, sentAt: before.sentAt.toISOString(), reason: before.reason };
+  const index = list.findLastIndex((upload) => upload.reason !== null);
+  const found = list[index];
+  if (!found?.reason || !found.reviewedAt || index === list.length - 1) return null;
+  return { attempt: index + 1, requestedAt: found.reviewedAt.toISOString(), reason: found.reason };
 }
 
 /**
  * A document the committee sent back and has not seen again. It stays reopened
- * across the family's re-upload, so the page keeps showing only the fix round
- * and no settled document can be replaced behind the committee's back.
+ * however many times the family replaces the file, so the page keeps showing
+ * only the fix round and no settled document can be replaced behind the
+ * committee's back.
  */
 function isReopened(list: readonly Upload[]) {
-  const newest = list.at(-1);
-  if (!newest) return false;
-  if (newest.decision === "NEEDS_FIX") return true;
-  return newest.decision === null && list.at(-2)?.decision === "NEEDS_FIX";
+  return lastDecided(list)?.decision === "NEEDS_FIX";
 }
 
 function documentState(
@@ -193,20 +209,27 @@ export async function saveDocument(
     throw new ForbiddenError("This document is not open for upload.");
   }
 
-  await db.transaction(async (tx) => {
-    const file = await files.completeUpload(tx, {
-      token: input.token,
-      applicationId: application.id,
-      userId: family.userId,
+  try {
+    await db.transaction(async (tx) => {
+      const file = await files.completeUpload(tx, {
+        token: input.token,
+        applicationId: application.id,
+        userId: family.userId,
+      });
+      await insertDocument(tx, {
+        applicationId: application.id,
+        stage: STAGE,
+        type: input.type,
+        fileId: file.id,
+        createdByUserId: family.userId,
+      });
     });
-    await insertDocument(tx, {
-      applicationId: application.id,
-      stage: STAGE,
-      type: input.type,
-      fileId: file.id,
-      createdByUserId: family.userId,
-    });
-  });
+  } catch (error) {
+    // The token names one object key, and the file and the document are
+    // written together. A clash means this exact upload already landed, so a
+    // retry after a lost answer saves one document rather than two.
+    if (!isUniqueViolation(error)) throw error;
+  }
 }
 
 export async function chooseInterviewMode(
@@ -282,7 +305,11 @@ export async function listDocumentQueue(
   staff: StaffContext,
   input: ListWaitingDocumentsInput,
 ): Promise<WaitingApplicationPage> {
-  const { rows, total, carried } = await listWaitingApplications(db, staff.schoolKeys, input.page);
+  const { rows, total, carried, screening } = await listWaitingApplications(
+    db,
+    staff.schoolKeys,
+    input.page,
+  );
   return {
     rows: rows.map((row) => ({
       applicationId: row.applicationId,
@@ -296,6 +323,7 @@ export async function listDocumentQueue(
     })),
     total,
     carried,
+    screening,
     page: input.page,
     pageSize: DOCUMENT_QUEUE_PAGE_SIZE,
   };
@@ -311,6 +339,9 @@ export async function openApplicationDocuments(
   const found = await db.transaction(async (tx) => {
     const application = await findApplicationForStaff(tx, applicationId, staff.schoolKeys);
     if (!application) throw new NotFoundError("No such application.");
+    // Refuse before the view is recorded, or a staff member is credited with
+    // reading documents the page never showed them.
+    const stage = deskStage(application.stage);
     const [requirements, uploads] = await Promise.all([
       listRequirements(tx, application.id),
       listUploads(tx, application.id),
@@ -324,10 +355,10 @@ export async function openApplicationDocuments(
       metadata: { documents: uploads.length },
       ...meta,
     });
-    return { application, requirements, uploads };
+    return { application, stage, requirements, uploads };
   });
 
-  const { application, requirements, uploads } = found;
+  const { application, stage, requirements, uploads } = found;
   const grouped = byType(uploads);
   const documents: DocumentToReview[] = [];
   for (const { type, required } of requirements) {
@@ -354,7 +385,7 @@ export async function openApplicationDocuments(
     guardianName: application.guardianName,
     registrationNumber: application.registrationNumber,
     schoolKey: schoolKeyOf(application),
-    stage: deskStage(application.stage),
+    stage,
     interviewMode: application.interviewMode,
     documents,
     urlExpiresInSeconds: files.downloadUrlSeconds,
@@ -377,15 +408,9 @@ export async function sendDocumentResult(
   const application = await findApplicationForStaff(db, input.applicationId, staff.schoolKeys);
   if (!application) throw new NotFoundError("No such application.");
 
-  const fixes = input.marks.filter((mark) => mark.decision === "NEEDS_FIX");
-  const command = fixes.length > 0 ? "REQUEST_DOCUMENT_FIX" : "VERIFY_DOCUMENTS";
-  const payload =
-    command === "REQUEST_DOCUMENT_FIX"
-      ? COMMAND_PAYLOADS.REQUEST_DOCUMENT_FIX.parse({
-          payloadVersion: 1,
-          reason: fixReason(fixes),
-        })
-      : COMMAND_PAYLOADS.VERIFY_DOCUMENTS.parse({ payloadVersion: 1 });
+  const command = input.marks.some((mark) => mark.decision === "NEEDS_FIX")
+    ? "REQUEST_DOCUMENT_FIX"
+    : "VERIFY_DOCUMENTS";
 
   await asAlreadyHandled(async () => {
     await runCommand(
@@ -413,9 +438,17 @@ export async function sendDocumentResult(
           // Only the newest upload of a type is reviewable. Marking an older
           // one would decide a file the family has already replaced.
           const uploads = await listUploads(tx, application.id);
-          const newestIds = new Set([...byType(uploads).values()].map((list) => list.at(-1)!.id));
-          if (ids.some((id) => !newestIds.has(id))) {
+          const newest = [...byType(uploads).values()].map((list) => list.at(-1)!);
+          const marked = new Set(ids);
+          if (ids.some((id) => !newest.some((upload) => upload.id === id))) {
             throw new AlreadyHandledError("A newer upload replaced one of these documents.");
+          }
+          // Every waiting document is decided in one sitting, so the server
+          // never holds an application half reviewed.
+          if (newest.some((upload) => upload.decision === null && !marked.has(upload.id))) {
+            throw new AlreadyHandledError(
+              "Some documents on this application were left undecided.",
+            );
           }
           for (const mark of input.marks) {
             await insertDocumentReview(tx, {
@@ -425,19 +458,38 @@ export async function sendDocumentResult(
               reviewedByStaffId: staff.id,
             });
           }
-          return payload;
+          const typeOf = new Map(newest.map((upload) => [upload.id, upload.type]));
+          return command === "REQUEST_DOCUMENT_FIX"
+            ? COMMAND_PAYLOADS.REQUEST_DOCUMENT_FIX.parse({
+                payloadVersion: 1,
+                reason: fixReason(input.marks, typeOf),
+              })
+            : COMMAND_PAYLOADS.VERIFY_DOCUMENTS.parse({ payloadVersion: 1 });
         },
       },
     );
   });
 }
 
-/** One sentence for the family, naming every document that goes back. */
-function fixReason(fixes: readonly { reason?: string | undefined }[]) {
-  return fixes
-    .map((fix) => fix.reason?.trim())
-    .filter((reason): reason is string => Boolean(reason))
+/**
+ * The email and the history carry one note, so each document that goes back is
+ * named above its own reason. Several 2000-character reasons can outgrow the
+ * 2000 the command payload takes, so the note is cut to fit rather than
+ * refused: the family reads each reason in full on its own document anyway.
+ */
+function fixReason(
+  marks: readonly { documentId: string; decision: string; reason?: string | undefined }[],
+  typeOf: ReadonlyMap<string, DocumentType>,
+) {
+  const note = marks
+    .filter((mark) => mark.decision === "NEEDS_FIX" && mark.reason?.trim())
+    .map((mark) => {
+      const type = typeOf.get(mark.documentId);
+      const label = type ? DOCUMENT_LABELS[type] : "Dokumen";
+      return `${label}: ${mark.reason!.trim()}`;
+    })
     .join("\n\n");
+  return note.length <= REASON_MAX ? note : `${note.slice(0, REASON_MAX - 1).trimEnd()}…`;
 }
 
 export async function screenApplication(
@@ -499,7 +551,7 @@ async function mine(db: Database, applicationId: string, userId: string) {
   return found;
 }
 
-function deskStage(stage: string) {
+function deskStage(stage: string): "DOCUMENTS_REVIEW" | "SCREENING" {
   if (stage !== "DOCUMENTS_REVIEW" && stage !== "SCREENING") {
     throw new AlreadyHandledError("This application is not waiting for the committee.");
   }

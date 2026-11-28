@@ -54,7 +54,8 @@ function Desk() {
   const total = queue.data?.pages[0]?.total ?? 0;
   const carried = queue.data?.pages[0]?.carried ?? 0;
   const open = berkas ?? rows[0]?.applicationId;
-  const toCheck = rows.filter((row) => row.stage === "DOCUMENTS_REVIEW").length;
+  const screening = queue.data?.pages[0]?.screening ?? 0;
+  const toCheck = total - screening;
   const oldest = rows[0];
 
   return (
@@ -69,7 +70,7 @@ function Desk() {
               ? "Tidak ada yang menunggu"
               : [
                   `${formatCount(toCheck)} berkas menunggu dicek`,
-                  total - toCheck > 0 && `${formatCount(total - toCheck)} menunggu seleksi`,
+                  screening > 0 && `${formatCount(screening)} menunggu seleksi`,
                   carried > 0 && `${formatCount(carried)} dari periode lalu`,
                   oldest && `yang paling lama ${formatWaited(oldest.waitingSince)}`,
                 ]
@@ -341,7 +342,7 @@ function EarlierFix({ document }: { document: DocumentToReview }) {
     <div className="grid gap-1 border-l-2 border-border pl-3">
       <p className="text-xs font-medium text-muted-foreground">
         Unggahan ke-{document.previous.attempt}, diminta diperbaiki{" "}
-        {formatWaited(document.previous.sentAt)} lalu:
+        {formatWaited(document.previous.requestedAt)} lalu:
       </p>
       <p className="line-clamp-4 max-w-prose text-sm text-pretty wrap-anywhere whitespace-pre-line">
         {document.previous.reason}

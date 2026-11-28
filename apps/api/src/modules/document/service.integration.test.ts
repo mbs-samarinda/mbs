@@ -1,4 +1,9 @@
-import type { ApplicantProfileInput, DocumentType, SchoolKey } from "@mbs/api-contract";
+import {
+  COMMAND_PAYLOADS,
+  type ApplicantProfileInput,
+  type DocumentType,
+  type SchoolKey,
+} from "@mbs/api-contract";
 import { createDatabase, schema, type Database } from "@mbs/db";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
@@ -162,12 +167,7 @@ async function upload(applicationId: string, type: DocumentType, userId = "famil
     { userId },
     { applicationId, type, ...FILE },
   );
-  await document.saveDocument(
-    db,
-    files,
-    { userId },
-    { applicationId, type, token: signed.token, idempotencyKey: crypto.randomUUID() },
-  );
+  await document.saveDocument(db, files, { userId }, { applicationId, type, token: signed.token });
 }
 
 async function pickMode(
@@ -272,6 +272,28 @@ describe("a family sending documents", () => {
     expect(documents[0]).toMatchObject({ state: "SAVED", attempt: 1 });
     const stored = await db.select().from(schema.files);
     expect(stored[0]!.objectKey).toMatch(/^application-documents\//);
+  });
+
+  it("saves one document when the same upload is sent twice", async () => {
+    const application = await register();
+    const signed = await document.beginDocumentUpload(
+      db,
+      files,
+      { userId: "family-1" },
+      { applicationId: application.id, type: REQUIRED[0]!, ...FILE },
+    );
+    const send = () =>
+      document.saveDocument(
+        db,
+        files,
+        { userId: "family-1" },
+        { applicationId: application.id, type: REQUIRED[0]!, token: signed.token },
+      );
+
+    await send();
+    await send();
+
+    expect(await db.select().from(schema.applicationDocuments)).toHaveLength(1);
   });
 
   it("refuses to submit while a required document is missing", async () => {
@@ -530,6 +552,110 @@ describe("the committee checking documents", () => {
     expect(kartu.documentId).not.toBe(open.documents[0]!.documentId);
     // The already-verified one keeps its decision, so it is not marked twice.
     expect(again.documents.find((row) => row.type === REQUIRED[1])!.decision).toBe("VERIFIED");
+  });
+
+  it("stays a fix round however many times the family replaces the file", async () => {
+    const application = await register();
+    await sendEverything(application.id);
+    const open = await review(application.id);
+    await document.sendDocumentResult(
+      db,
+      staff,
+      {
+        applicationId: application.id,
+        marks: [
+          {
+            documentId: open.documents[0]!.documentId,
+            decision: "NEEDS_FIX",
+            reason: "Terpotong.",
+          },
+          { documentId: open.documents[1]!.documentId, decision: "VERIFIED" },
+        ],
+        idempotencyKey: crypto.randomUUID(),
+      },
+      {},
+      OUTBOX,
+    );
+
+    await upload(application.id, REQUIRED[0]!);
+    await upload(application.id, REQUIRED[0]!);
+
+    const { documents } = await page(application.id);
+    expect(documents.filter((row) => row.reopened).map((row) => row.type)).toEqual([REQUIRED[0]]);
+    expect(documents[0]!.previous).toMatchObject({ attempt: 1, reason: "Terpotong." });
+    await expect(
+      document.beginDocumentUpload(
+        db,
+        files,
+        { userId: "family-1" },
+        { applicationId: application.id, type: REQUIRED[1]!, ...FILE },
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  it("fits several long fix reasons into the one note the family is sent", async () => {
+    const application = await register();
+    await sendEverything(application.id);
+    const open = await review(application.id);
+    const long = "Berkasnya buram. ".repeat(120).slice(0, 2000);
+
+    await document.sendDocumentResult(
+      db,
+      staff,
+      {
+        applicationId: application.id,
+        marks: open.documents.map((row) => ({
+          documentId: row.documentId,
+          decision: "NEEDS_FIX" as const,
+          reason: long,
+        })),
+        idempotencyKey: crypto.randomUUID(),
+      },
+      {},
+      OUTBOX,
+    );
+
+    const [event] = await db
+      .select()
+      .from(schema.applicationEvents)
+      .where(eq(schema.applicationEvents.command, "REQUEST_DOCUMENT_FIX"));
+    const reason = COMMAND_PAYLOADS.REQUEST_DOCUMENT_FIX.parse(event!.payload).reason;
+    expect(reason.length).toBeLessThanOrEqual(2000);
+    expect(reason.startsWith("Kartu Keluarga: ")).toBe(true);
+  });
+
+  it("refuses a result that leaves a waiting document undecided", async () => {
+    const application = await register();
+    await sendEverything(application.id);
+    const open = await review(application.id);
+
+    await expect(
+      document.sendDocumentResult(
+        db,
+        staff,
+        {
+          applicationId: application.id,
+          marks: [{ documentId: open.documents[0]!.documentId, decision: "VERIFIED" }],
+          idempotencyKey: crypto.randomUUID(),
+        },
+        {},
+        OUTBOX,
+      ),
+    ).rejects.toBeInstanceOf(AlreadyHandledError);
+    expect(await stageOf(application.id)).toBe("DOCUMENTS_REVIEW");
+  });
+
+  it("records no view for an application the desk may not open", async () => {
+    const application = await register();
+
+    await expect(
+      document.openApplicationDocuments(db, files, staff, application.id, {}),
+    ).rejects.toBeInstanceOf(AlreadyHandledError);
+    const views = await db
+      .select()
+      .from(schema.auditLogs)
+      .where(eq(schema.auditLogs.action, "file.viewed"));
+    expect(views).toEqual([]);
   });
 
   it("moves to screening when every document is sesuai", async () => {

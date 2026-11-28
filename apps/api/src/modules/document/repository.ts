@@ -129,6 +129,7 @@ export async function listUploads(tx: Reader, applicationId: string) {
       byteSize: files.byteSize,
       decision: documentReviews.decision,
       reason: documentReviews.reason,
+      reviewedAt: documentReviews.createdAt,
     })
     .from(applicationDocuments)
     .innerJoin(files, eq(files.id, applicationDocuments.fileId))
@@ -190,6 +191,7 @@ export async function listWaitingApplications(
       .select({
         total: count(),
         carried: sql<number>`count(*) filter (where ${fromPastCycle})::int`,
+        screening: sql<number>`count(*) filter (where ${applications.stage} = 'SCREENING')::int`,
       })
       .from(applications)
       .innerJoin(schools, eq(schools.id, applications.schoolId))
@@ -213,5 +215,10 @@ export async function listWaitingApplications(
       .offset((page - 1) * DOCUMENT_QUEUE_PAGE_SIZE),
   ]);
 
-  return { rows, total: totals?.total ?? 0, carried: totals?.carried ?? 0 };
+  return {
+    rows,
+    total: totals?.total ?? 0,
+    carried: totals?.carried ?? 0,
+    screening: totals?.screening ?? 0,
+  };
 }

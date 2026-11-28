@@ -183,7 +183,11 @@ function sentBack(application: FamilyApplication, command: FamilyCommand) {
   return newestMove(application)?.command === command;
 }
 
-const DOCUMENT_LABELS: Record<FamilyApplication["documents"][number]["type"], string> = {
+/**
+ * The same documents as `DOCUMENT_LABELS` in `@mbs/school-config`, in the words
+ * a sentence needs: lower case, and the one families know ijazah by.
+ */
+const IN_A_SENTENCE: Record<FamilyApplication["documents"][number]["type"], string> = {
   KARTU_KELUARGA: "kartu keluarga",
   AKTA_KELAHIRAN: "akta kelahiran",
   KARTU_IDENTITAS_ANAK: "Kartu Identitas Anak (KIA)",
@@ -195,7 +199,7 @@ function documentsToPrepare(documents: FamilyApplication["documents"]) {
     formatList(
       documents
         .filter((document) => document.required === required)
-        .map(({ type }) => DOCUMENT_LABELS[type]),
+        .map(({ type }) => IN_A_SENTENCE[type]),
     );
   const required = labels(true);
   const optional = labels(false);

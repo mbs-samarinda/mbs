@@ -19,7 +19,8 @@ export type DocumentFile = z.infer<typeof DocumentFile>;
 export const EarlierUpload = z.object({
   /** 1 for the first upload of this type. */
   attempt: z.int().min(1),
-  sentAt: At,
+  /** When the committee asked for the fix, not when the file was sent. */
+  requestedAt: At,
   /** Why the committee sent it back. */
   reason: z.string(),
 });
@@ -74,9 +75,11 @@ export type BeginDocumentUploadInput = z.infer<typeof BeginDocumentUploadInput>;
 export const SaveDocumentInput = z.object({
   applicationId: z.uuid(),
   type: DocumentType,
+  /**
+   * From `beginUpload`, and the key that makes this idempotent: it names one
+   * object, so a retry after a cut network saves one upload.
+   */
   token: z.string(),
-  /** Made once per chosen file, so a retry after a cut network saves one upload. */
-  idempotencyKey: z.uuid(),
 });
 export type SaveDocumentInput = z.infer<typeof SaveDocumentInput>;
 
@@ -124,6 +127,8 @@ export const WaitingApplicationPage = z.object({
   total: z.int().nonnegative(),
   /** How many of `total` came from an earlier cycle. */
   carried: z.int().nonnegative(),
+  /** How many of `total` are waiting to be screened rather than checked. */
+  screening: z.int().nonnegative(),
   page: z.int().min(1),
   pageSize: z.literal(DOCUMENT_QUEUE_PAGE_SIZE),
 });
