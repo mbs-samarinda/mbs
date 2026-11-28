@@ -137,9 +137,13 @@ function Queue({
                 <span className="shrink-0">{formatWaited(proof.sentAt)}</span>
               </div>
               <div className="flex min-w-0 items-center justify-between gap-3 text-sm text-muted-foreground">
-                <SchoolMark school={proof.schoolKey} />
+                <span className="shrink-0">
+                  <SchoolMark school={proof.schoolKey} />
+                </span>
                 {proof.pastCycle && (
-                  <span className="shrink-0 truncate text-xs">{proof.pastCycle}</span>
+                  <span className="min-w-0 truncate text-right text-xs" title={proof.pastCycle}>
+                    {proof.pastCycle}
+                  </span>
                 )}
               </div>
             </Link>

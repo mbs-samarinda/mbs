@@ -222,9 +222,15 @@ function Row({ row, search }: { row: CommitteeApplicationRow; search: ListSearch
           </span>
           <span className="text-muted-foreground tabular-nums">{row.guardianPhone}</span>
         </span>
-        <span className="grid justify-items-start gap-0.5 max-md:pl-12">
-          <Stage stage={row.stage} needsCommittee={row.needsCommittee} />
-          {row.pastCycle && <span className="text-xs text-muted-foreground">{row.pastCycle}</span>}
+        <span className="grid min-w-0 gap-0.5 max-md:pl-12">
+          <span className="justify-self-start">
+            <Stage stage={row.stage} needsCommittee={row.needsCommittee} />
+          </span>
+          {row.pastCycle && (
+            <span className="truncate text-xs text-muted-foreground" title={row.pastCycle}>
+              {row.pastCycle}
+            </span>
+          )}
         </span>
         <span className="grid min-w-0 text-sm max-md:hidden">
           <span className="truncate" title={commandLabel(row.lastActivity.command)}>
