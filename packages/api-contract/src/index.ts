@@ -28,6 +28,19 @@ import {
   SaveCycleInput,
 } from "./cycle-setup.ts";
 import {
+  ApplicationToReview,
+  BeginDocumentUploadInput,
+  ChooseInterviewModeInput,
+  DocumentsIncomplete,
+  DocumentsPage,
+  ListWaitingDocumentsInput,
+  SaveDocumentInput,
+  ScreenApplicationInput,
+  SendDocumentResultInput,
+  SubmitDocumentsInput,
+  WaitingApplicationPage,
+} from "./document.ts";
+import {
   BeginUploadInput,
   DecideProofInput,
   ListWaitingProofsInput,
@@ -56,6 +69,7 @@ import {
 export * from "./application.ts";
 export * from "./committee.ts";
 export * from "./cycle-setup.ts";
+export * from "./document.ts";
 export * from "./payment.ts";
 export * from "./schemas.ts";
 
@@ -112,6 +126,37 @@ export const contract = {
         .output(z.void())
         .errors({ UPLOAD_INCOMPLETE: { status: 409 }, CONFLICT: { status: 409 } }),
     },
+    /**
+     * An upload is saved on its own and moves nothing. `submit` is the one call
+     * that hands the application to the committee.
+     */
+    documents: {
+      get: oc.input(z.object({ applicationId: z.uuid() })).output(DocumentsPage),
+      beginUpload: oc
+        .input(BeginDocumentUploadInput)
+        .output(SignedUpload)
+        .errors({ ALREADY_HANDLED: { status: 409 }, FORBIDDEN: { status: 403 } }),
+      save: oc
+        .input(SaveDocumentInput)
+        .output(z.void())
+        .errors({
+          UPLOAD_INCOMPLETE: { status: 409 },
+          ALREADY_HANDLED: { status: 409 },
+          CONFLICT: { status: 409 },
+        }),
+      chooseInterviewMode: oc
+        .input(ChooseInterviewModeInput)
+        .output(z.void())
+        .errors({ ALREADY_HANDLED: { status: 409 }, CONFLICT: { status: 409 } }),
+      submit: oc
+        .input(SubmitDocumentsInput)
+        .output(z.void())
+        .errors({
+          INCOMPLETE: { status: 409, data: DocumentsIncomplete },
+          ALREADY_HANDLED: { status: 409 },
+          CONFLICT: { status: 409 },
+        }),
+    },
   },
   staff: {
     me: {
@@ -138,6 +183,19 @@ export const contract = {
       open: oc.input(PaymentRef).output(ProofToReview),
       decide: oc
         .input(DecideProofInput)
+        .output(z.void())
+        .errors({ ALREADY_HANDLED: { status: 409 }, CONFLICT: { status: 409 } }),
+    },
+    /** The desk holds both jobs: checking documents and screening what passed. */
+    documents: {
+      listWaiting: oc.input(ListWaitingDocumentsInput).output(WaitingApplicationPage),
+      open: oc.input(z.object({ applicationId: z.uuid() })).output(ApplicationToReview),
+      sendResult: oc
+        .input(SendDocumentResultInput)
+        .output(z.void())
+        .errors({ ALREADY_HANDLED: { status: 409 }, CONFLICT: { status: 409 } }),
+      screen: oc
+        .input(ScreenApplicationInput)
         .output(z.void())
         .errors({ ALREADY_HANDLED: { status: 409 }, CONFLICT: { status: 409 } }),
     },

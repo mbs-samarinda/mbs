@@ -17,6 +17,12 @@ export const applicationQuery = (accountId: string, applicationId: string) =>
     queryFn: () => api.applicant.applications.get({ applicationId }),
   });
 
+export const documentsQuery = (accountId: string, applicationId: string) =>
+  queryOptions({
+    queryKey: ["documents", accountId, applicationId],
+    queryFn: () => api.applicant.documents.get({ applicationId }),
+  });
+
 export const paymentQuery = (accountId: string, applicationId: string) =>
   queryOptions({
     queryKey: ["payments", accountId, applicationId],

@@ -57,7 +57,7 @@ const PINNED: { [K in TemplateKey]: { version: number; hash: string } } = {
   "documents-received": { version: 1, hash: "345715a4f26237e9" },
   "documents-need-fix": { version: 1, hash: "dc8a487d25c0704b" },
   "documents-verified": { version: 1, hash: "a8e7cd6f0a4f78a8" },
-  "advanced-to-interview": { version: 1, hash: "68471f50f501bcc1" },
+  "advanced-to-interview": { version: 2, hash: "ab20d3d490444685" },
   "stopped-at-screening": { version: 1, hash: "e90078fa6a092421" },
   "interview-scheduled": { version: 1, hash: "2ad503cf653cf032" },
   "interview-rescheduled": { version: 1, hash: "93c82cc6ad88fca5" },

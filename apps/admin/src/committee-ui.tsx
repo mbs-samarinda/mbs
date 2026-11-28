@@ -3,7 +3,6 @@ import type {
   ApplicationCommand,
   ApplicationStage,
   AuditActor,
-  DocumentType,
   HistoryItem,
 } from "@mbs/api-contract";
 import { SCHOOLS, type SchoolKey } from "@mbs/school-config";
@@ -285,13 +284,6 @@ export function chipClass(active: boolean) {
     active && "bg-muted font-medium text-foreground",
   );
 }
-
-export const DOCUMENT_LABELS: Record<DocumentType, string> = {
-  KARTU_KELUARGA: "Kartu Keluarga",
-  AKTA_KELAHIRAN: "Akta kelahiran",
-  KARTU_IDENTITAS_ANAK: "Kartu Identitas Anak",
-  IJAZAH: "Ijazah",
-};
 
 /** A label above its control, with a hint or an error under it. The error wins. */
 export function Field({

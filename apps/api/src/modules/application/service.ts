@@ -87,6 +87,7 @@ export async function loadFamilyApplication(
     ...toFamilySummary(found),
     registrationFee: found.registrationFee,
     documents,
+    interviewMode: found.interviewMode,
     resultPublishAt: cycle!.resultPublishAt.toISOString(),
     events: events.map(({ command, createdAt, actorType, payload }) => ({
       command: FamilyCommand.parse(command),

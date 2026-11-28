@@ -15,6 +15,13 @@ import { formatBytes } from "../format.ts";
 import { EVENT_TITLES, newestMove, STAGE_COPY, TURNS } from "../stage-copy.ts";
 import { ApplicationHeader, NextStep, Road } from "../status-parts.tsx";
 
+/** The stages where the interview is still ahead, so the chosen way still matters. */
+const WAITING_FOR_INTERVIEW = new Set<FamilyApplication["stage"]>([
+  "DOCUMENTS_REVIEW",
+  "SCREENING",
+  "INTERVIEW_PENDING",
+]);
+
 /** Set when the form was sent before its last edits, so the page can say what became of them. */
 type StatusSearch = { ubahan?: "tertinggal" | "tersimpan" | undefined };
 
@@ -76,7 +83,22 @@ function Status() {
         {application.stage === "PAYMENT_REVIEW" && (
           <SentProof accountId={account.id} applicationId={applicationId} />
         )}
+        {application.stage === "DOCUMENTS_DUE" && (
+          <Link
+            to="/dokumen/$applicationId"
+            params={{ applicationId }}
+            className={cn(buttonVariants({ size: "touch" }), "mt-3 w-full justify-center")}
+          >
+            {newest?.command === "REQUEST_DOCUMENT_FIX" ? "Perbaiki dokumen" : "Unggah dokumen"}
+          </Link>
+        )}
       </NextStep>
+      {application.interviewMode && WAITING_FOR_INTERVIEW.has(application.stage) && (
+        <p className="text-sm text-muted-foreground">
+          Wawancara:{" "}
+          {application.interviewMode === "ONLINE" ? "lewat video call" : "datang ke sekolah"}
+        </p>
+      )}
       <Road
         stage={application.stage}
         finished={finishedMilestones(application.events, {

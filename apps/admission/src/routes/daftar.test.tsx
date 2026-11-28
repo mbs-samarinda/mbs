@@ -712,7 +712,7 @@ describe("the status page", () => {
     await heading("Aisyah Putri");
     expect(
       screen.getByText(
-        "Siapkan kartu keluarga dan akta kelahiran. Kalau ada, siapkan juga ijazah atau surat keterangan lulus. Tempat mengunggahnya akan muncul di halaman ini.",
+        "Siapkan kartu keluarga dan akta kelahiran. Kalau ada, siapkan juga ijazah atau surat keterangan lulus. Unggah tiap dokumen di halaman dokumen, lalu pilih cara wawancaranya.",
       ),
     ).toBeVisible();
 

@@ -83,10 +83,12 @@ export const TEMPLATES: { [K in TemplateKey]: Template<TemplateInput<K>> } = {
     happened: `Dokumen ${childName} sudah diperiksa dan lengkap.`,
     next: "Panitia sedang menyeleksi pendaftaran. Kamu tidak perlu melakukan apa-apa dulu. Kami kabari hasilnya lewat email.",
   })),
-  "advanced-to-interview": eventTemplate(1, ({ childName }) => ({
+  // Version 2: the mode is chosen with the documents and fixed once they are
+  // sent, so the promise that it could still be changed was never true.
+  "advanced-to-interview": eventTemplate(2, ({ childName }) => ({
     subject: "Lanjut ke tahap wawancara",
     happened: `${childName} lanjut ke tahap wawancara.`,
-    next: "Panitia akan mengirim jadwalnya. Sampai jadwal dibuat, kamu masih bisa mengganti pilihan wawancara tatap muka atau daring.",
+    next: "Panitia akan menyusun jadwalnya dan mengabari kamu lewat email.",
   })),
   "stopped-at-screening": eventTemplate(1, ({ childName, schoolKey }) => ({
     subject: "Hasil seleksi pendaftaran",

@@ -14,13 +14,16 @@ export type ChosenFile = {
 export const TOO_BIG = "TOO_BIG";
 export const BAD_TYPE = "BAD_TYPE";
 
-export async function prepare(file: File): Promise<ChosenFile | typeof TOO_BIG | typeof BAD_TYPE> {
+export async function prepare(
+  file: File,
+  maxBytes = PROOF_MAX_BYTES,
+): Promise<ChosenFile | typeof TOO_BIG | typeof BAD_TYPE> {
   const shrunk = (await shrink(file)) ?? file;
   // Desktop Chrome hands over a .heic with no type at all, so the name decides
   // when the browser will not.
   const contentType = shrunk.type || file.type || typeFromName(file.name);
   if (!isProofType(contentType)) return BAD_TYPE;
-  if (shrunk.size > PROOF_MAX_BYTES) return TOO_BIG;
+  if (shrunk.size > maxBytes) return TOO_BIG;
   return { blob: shrunk, contentType, byteSize: shrunk.size, sha256: await hash(shrunk) };
 }
 
