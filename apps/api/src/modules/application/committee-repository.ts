@@ -71,7 +71,7 @@ export const fromPastCycle = ne(applications.admissionCycleId, currentCycleId);
  * What the committee may read and act on: its own schools, in the current cycle,
  * plus whatever an earlier cycle left unfinished. A child the committee never
  * finished does not disappear the day a new cycle opens. One that did finish
- * stays out of reach, because only the current cycle is the committee's work.
+ * stays out of reach while how long that data is kept is undecided (UU PDP).
  *
  * Every committee read and every staff write goes through this, the payment
  * queue included, so a row that shows up can always be acted on.
