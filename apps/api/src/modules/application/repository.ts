@@ -7,7 +7,8 @@ import type {
   InterviewMode,
 } from "@mbs/api-contract";
 import { schema, type Database, type Transaction } from "@mbs/db";
-import { and, asc, countDistinct, desc, eq, ne, sql } from "drizzle-orm";
+import { END_STAGES } from "@mbs/school-config";
+import { and, asc, countDistinct, desc, eq, ne, notInArray, sql } from "drizzle-orm";
 
 import { takesPart } from "../admission/repository.ts";
 
@@ -82,6 +83,29 @@ export async function isNikTaken(tx: Transaction, cycleId: string, schoolId: str
         eq(schema.applications.admissionCycleId, cycleId),
         eq(schema.applications.schoolId, schoolId),
         eq(schema.applications.nik, nik),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+}
+
+/**
+ * The same child at the same school, still open, in some other cycle. Only one
+ * cycle is open per school at a time, so such a row is always already committed.
+ */
+export async function isNikOpenInAnotherCycle(
+  tx: Transaction,
+  { cycleId, schoolId, nik }: { cycleId: string; schoolId: string; nik: string },
+) {
+  const rows = await tx
+    .select({ id: schema.applications.id })
+    .from(schema.applications)
+    .where(
+      and(
+        ne(schema.applications.admissionCycleId, cycleId),
+        eq(schema.applications.schoolId, schoolId),
+        eq(schema.applications.nik, nik),
+        notInArray(schema.applications.stage, [...END_STAGES]),
       ),
     )
     .limit(1);

@@ -38,6 +38,7 @@ export class ConflictError extends Error {
     | "CONFLICT"
     | "REGISTRATION_CLOSED"
     | "DUPLICATE_APPLICATION"
+    | "OPEN_IN_EARLIER_CYCLE"
     | "TOO_MANY_CHILDREN"
     | "IDEMPOTENCY_KEY_REUSED"
     | "NOT_READY"
@@ -92,6 +93,10 @@ export class StaleSequenceError extends ConflictError {}
 
 export class DuplicateApplicationError extends ConflictError {
   override readonly code = "DUPLICATE_APPLICATION";
+}
+
+export class OpenInEarlierCycleError extends ConflictError {
+  override readonly code = "OPEN_IN_EARLIER_CYCLE";
 }
 
 export class TooManyChildrenError extends ConflictError {

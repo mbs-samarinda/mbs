@@ -263,6 +263,38 @@ describe("submit", () => {
     expect(await db.$count(schema.applications)).toBe(1);
   });
 
+  it("refuses a child whose earlier cycle is still open here, without naming it", async () => {
+    await submitted();
+    await db
+      .update(schema.admissionCycles)
+      .set({ status: "CLOSED" })
+      .where(eq(schema.admissionCycles.id, cycleId));
+    const [newer] = await db
+      .insert(schema.admissionCycles)
+      .values({
+        name: "2028/2029",
+        registrationOpenAt: new Date(Date.now() - DAY),
+        registrationCloseAt: new Date(Date.now() + 30 * DAY),
+        resultPublishAt: new Date("2028-01-15T00:00:00Z"),
+        defaultFee: 250_000,
+        status: "OPEN",
+      })
+      .returning();
+    cycleId = newer!.id;
+
+    const response = await submit({ cookie: cookieB });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({
+      json: { defined: true, code: "OPEN_IN_EARLIER_CYCLE" },
+    });
+    expect(response.body).not.toMatch(/SMP-0001|Aisyah|family-a|applicationId/);
+    expect(await db.$count(schema.applications)).toBe(1);
+
+    // A different school never saw this child.
+    expect((await submit({ schoolKey: "smk", cookie: cookieB })).statusCode).toBe(200);
+  });
+
   it("takes ten children from one account, also when the last ones arrive at once", async () => {
     const child = (index: number) => profile({ nik: `64720101010100${10 + index}` });
     for (let index = 0; index < 9; index += 1) {

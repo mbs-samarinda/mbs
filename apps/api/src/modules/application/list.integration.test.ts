@@ -13,17 +13,20 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { buildApp } from "../../app.ts";
+import { OpenInEarlierCycleError } from "../../errors.ts";
 import { FAMILY_HOST, STAFF_HOST, testConfig } from "../../test/config.ts";
 import { resetTables } from "../../test/reset.ts";
 import { sessionCookie } from "../auth/auth.ts";
 import type { StaffContext } from "../auth/authorization.ts";
-import { applyCommand, submitApplication, type Actor } from "./service.ts";
+import { applyCommand, saveProfile, submitApplication, type Actor } from "./service.ts";
 
 const app = await buildApp(testConfig());
 const db = app.db;
 const OUTBOX = { familyAppUrl: "http://localhost:5173" };
 const DAY = 86_400_000;
 const FAMILY: Actor = { type: "FAMILY", userId: "family-a" };
+const NADIA = "6472010101019001";
+const OTHER = "6472010101019002";
 
 beforeAll(() => app.ready());
 afterAll(() => app.close());
@@ -708,6 +711,52 @@ describe("what an earlier cycle left unfinished", () => {
     await walk(left, [[walker, "WITHDRAW"]]);
     expect(await list(cookie)).toMatchObject({ rows: [], total: 0, carried: 0 });
     expect((await rpc("applications/get", { applicationId: left }, cookie)).statusCode).toBe(404);
+  });
+
+  it("refuses the same child at that school again while the earlier one is open", async () => {
+    const child = { childFullName: "Nadia Lestari", nik: NADIA };
+    const left = await register("smp", child);
+    await openNewerCycle();
+
+    const again = register("smp", child);
+
+    await expect(again).rejects.toBeInstanceOf(OpenInEarlierCycleError);
+    const message = await again.catch((error: Error) => error.message);
+    expect(message).not.toContain("Nadia");
+    expect((await db.select().from(schema.applications)).map((row) => row.id)).toEqual([left]);
+  });
+
+  it("lets the same child register at another school, and here once the earlier one ended", async () => {
+    const child = { childFullName: "Nadia Lestari", nik: NADIA };
+    const left = await register("smp", child);
+    await openNewerCycle();
+
+    // Another school never saw this child.
+    await expect(register("smk", child)).resolves.toBeTruthy();
+
+    await walk(left, [[walker, "WITHDRAW"]]);
+    await expect(register("smp", child)).resolves.toBeTruthy();
+  });
+
+  it("refuses an edit that moves a NIK onto an earlier cycle's open application", async () => {
+    await register("smp", { childFullName: "Nadia Lestari", nik: NADIA });
+    await openNewerCycle();
+    const now = await register("smp", { childFullName: "Aisyah Baru", nik: OTHER });
+
+    const edit = saveProfile(
+      db,
+      {
+        applicationId: now,
+        actor: FAMILY,
+        profile: profile({ childFullName: "Aisyah Baru", nik: NADIA }),
+        expectedSeq: 1,
+        idempotencyKey: null,
+      },
+      OUTBOX,
+    );
+
+    await expect(edit).rejects.toBeInstanceOf(OpenInEarlierCycleError);
+    expect(await nikOf(now)).toBe(OTHER);
   });
 });
 

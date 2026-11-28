@@ -19,6 +19,7 @@ import { CHILDREN_PER_ACCOUNT, isSchoolKey } from "@mbs/school-config";
 import {
   ConflictError,
   DuplicateApplicationError,
+  OpenInEarlierCycleError,
   ForbiddenError,
   IdempotencyKeyReusedError,
   IllegalTransitionError,
@@ -45,6 +46,7 @@ import {
   insertApplication,
   insertEvent,
   insertProfileVersion,
+  isNikOpenInAnotherCycle,
   isNikTaken,
   listApplicationsForUser,
   listFamilyVisibleEvents,
@@ -124,6 +126,21 @@ export type RequestMeta = {
 
 const KEY_REUSED_MESSAGE = "This idempotency key was already used for another request.";
 const DUPLICATE_MESSAGE = "This child has already applied to this school in this cycle.";
+const STILL_OPEN_MESSAGE =
+  "This child still has an unfinished application at this school from an earlier cycle.";
+
+/**
+ * One child, one live application per school. Says nothing about the earlier one:
+ * the account asking may not be the one that made it.
+ */
+async function refuseIfOpenElsewhere(
+  tx: Transaction,
+  where: { cycleId: string; schoolId: string; nik: string },
+) {
+  if (await isNikOpenInAnotherCycle(tx, where)) {
+    throw new OpenInEarlierCycleError(STILL_OPEN_MESSAGE);
+  }
+}
 
 function actorId(actor: Actor) {
   if (actor.type === "FAMILY") return actor.userId;
@@ -197,6 +214,12 @@ export async function submitApplication(
     if (await isNikTaken(tx, input.cycleId, cycle.schoolId, profile.nik)) {
       throw new DuplicateApplicationError(DUPLICATE_MESSAGE);
     }
+
+    await refuseIfOpenElsewhere(tx, {
+      cycleId: input.cycleId,
+      schoolId: cycle.schoolId,
+      nik: profile.nik,
+    });
 
     const registrationFee = cycle.feeOverride ?? cycle.defaultFee;
     const result = transition(null, "SUBMIT", "FAMILY", null, registrationFee);
@@ -330,6 +353,11 @@ export async function saveProfile(
         authorUserId: author,
       });
       if (profile.nik !== application.nik) {
+        await refuseIfOpenElsewhere(tx, {
+          cycleId: application.admissionCycleId,
+          schoolId: application.schoolId,
+          nik: profile.nik,
+        });
         await updateApplicationNik(tx, application.id, profile.nik).catch((error: unknown) => {
           if (isUniqueViolation(error)) throw new DuplicateApplicationError(DUPLICATE_MESSAGE);
           throw error;
