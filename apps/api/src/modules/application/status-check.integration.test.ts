@@ -323,7 +323,10 @@ describe("the answer", () => {
 
   it("tells numbers that repeat across cycles apart by the NIK, newest cycle first", async () => {
     const lastYear = await openCycle("2026/2027", 400);
-    await register(lastYear, { childFullName: "Aisyah Tahun Lalu" });
+    // Withdrawn, because a child may not register again while the earlier one is open.
+    await walk(await register(lastYear, { childFullName: "Aisyah Tahun Lalu" }), [
+      [FAMILY, "WITHDRAW"],
+    ]);
     await db.update(schema.admissionCycles).set({ status: "ARCHIVED" });
     const other = await openCycle("2027/2028", 30);
     await register(other, { childFullName: "Umar", nik: "6472010101010002" });

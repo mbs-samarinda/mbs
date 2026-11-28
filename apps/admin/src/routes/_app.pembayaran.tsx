@@ -46,6 +46,7 @@ function Desk() {
   const queue = useInfiniteQuery(waitingProofsQuery);
   const rows = queue.data?.pages.flatMap((page) => page.rows) ?? [];
   const total = queue.data?.pages[0]?.total ?? 0;
+  const carried = queue.data?.pages[0]?.carried ?? 0;
   const open = bukti ?? rows[0]?.paymentId;
 
   return (
@@ -55,8 +56,11 @@ function Desk() {
           <h1 tabIndex={-1} className="text-2xl font-semibold outline-none">
             Pembayaran
           </h1>
-          <p className="text-sm text-muted-foreground tabular-nums">
-            {total === 0 ? "Tidak ada yang menunggu" : `${formatCount(total)} bukti menunggu dicek`}
+          <p className="text-sm text-pretty text-muted-foreground tabular-nums">
+            {total === 0
+              ? "Tidak ada yang menunggu"
+              : `${formatCount(total)} bukti menunggu dicek` +
+                (carried > 0 ? `, ${formatCount(carried)} dari periode lalu` : "")}
           </p>
         </div>
       </div>
@@ -132,8 +136,15 @@ function Queue({
                 <span className="tabular-nums">{proof.registrationNumber}</span>
                 <span className="shrink-0">{formatWaited(proof.sentAt)}</span>
               </div>
-              <div className="flex min-w-0 text-sm text-muted-foreground">
-                <SchoolMark school={proof.schoolKey} />
+              <div className="flex min-w-0 items-center justify-between gap-3 text-sm text-muted-foreground">
+                <span className="shrink-0">
+                  <SchoolMark school={proof.schoolKey} />
+                </span>
+                {proof.pastCycle && (
+                  <span className="min-w-0 truncate text-right text-xs" title={proof.pastCycle}>
+                    {proof.pastCycle}
+                  </span>
+                )}
               </div>
             </Link>
           </li>

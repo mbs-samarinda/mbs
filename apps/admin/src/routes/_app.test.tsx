@@ -1,3 +1,4 @@
+import type { CommitteeApplicationRow } from "@mbs/api-contract";
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -61,7 +62,7 @@ describe("Beranda", () => {
 });
 
 describe("Pendaftar", () => {
-  const EMPTY_PAGE = ok({ rows: [], total: 0, page: 1, pageSize: 50 });
+  const EMPTY_PAGE = ok({ rows: [], total: 0, carried: 0, page: 1, pageSize: 50 });
 
   it("says there is nobody yet, and offers the filters", async () => {
     stubApi({ ...SIGNED_IN_STAFF, [DASHBOARD]: ok(EMPTY_DASHBOARD), [LIST]: EMPTY_PAGE });
@@ -81,6 +82,28 @@ describe("Pendaftar", () => {
     expect(screen.getByRole("searchbox", { name: "Cari pendaftar" })).toHaveValue("zzz");
   });
 
+  it("names the cycle of a child the last period left unfinished", async () => {
+    stubApi({
+      ...SIGNED_IN_STAFF,
+      [DASHBOARD]: ok(EMPTY_DASHBOARD),
+      [LIST]: ok({
+        rows: [carriedRow(), { ...carriedRow(), id: ID_NOW, pastCycle: null }],
+        total: 2,
+        carried: 1,
+        page: 1,
+        pageSize: 50,
+      }),
+    });
+    open("/pendaftar");
+    expect(await screen.findByText("2 anak, 1 dari periode lalu")).toBeVisible();
+    expect(screen.getByText("PPDB 2026/2027")).toBeVisible();
+    const filters = screen.getByRole("navigation", { name: "Saring pendaftar" });
+    expect(within(filters).getByRole("link", { name: "Periode lalu" })).toHaveAttribute(
+      "href",
+      "/pendaftar?tampil=lalu",
+    );
+  });
+
   it("answers another school's child with not found", async () => {
     stubApi({
       ...SIGNED_IN_STAFF,
@@ -91,3 +114,54 @@ describe("Pendaftar", () => {
     expect(await screen.findByRole("heading", { name: "Pendaftar tidak ditemukan" })).toBeVisible();
   });
 });
+
+describe("what the last period left unfinished", () => {
+  it("has its own block on Beranda, counted in the numbers above", async () => {
+    stubApi({
+      ...SIGNED_IN_STAFF,
+      [DASHBOARD]: ok({ ...EMPTY_DASHBOARD, total: 1, needsCommittee: 1 }),
+      [LIST]: ok({ rows: [carriedRow()], total: 1, carried: 1, page: 1, pageSize: 50 }),
+    });
+    open("/");
+    expect(await screen.findByRole("heading", { name: /Sisa dari PPDB 2026\/2027/ })).toBeVisible();
+    expect(screen.getByText(/1 anak belum selesai waktu periode baru dibuka/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Lihat di daftar pendaftar" })).toHaveAttribute(
+      "href",
+      "/pendaftar?tampil=lalu",
+    );
+  });
+
+  it("leaves Beranda alone when there is none", async () => {
+    stubApi({
+      ...SIGNED_IN_STAFF,
+      [DASHBOARD]: ok(EMPTY_DASHBOARD),
+      [LIST]: ok({ rows: [], total: 0, carried: 0, page: 1, pageSize: 50 }),
+    });
+    open("/");
+    expect(await screen.findByRole("heading", { name: "Beranda" })).toBeVisible();
+    expect(screen.queryByText(/Sisa dari/)).toBeNull();
+  });
+});
+
+const ID_PAST = "0f2d7c3a-9a0e-4c55-8f1b-6a2e9d4b7c11";
+const ID_NOW = "0f2d7c3a-9a0e-4c55-8f1b-6a2e9d4b7c12";
+
+function carriedRow(): CommitteeApplicationRow {
+  return {
+    id: ID_PAST,
+    registrationNumber: "SMP-0042",
+    schoolKey: "smp",
+    childName: "Nadia Lestari",
+    guardianName: "Budi Santoso",
+    guardianPhone: "+6281234567890",
+    stage: "REREGISTRATION",
+    needsCommittee: false,
+    pastCycle: "PPDB 2026/2027",
+    stageChangedAt: "2026-11-01T08:00:00.000Z",
+    lastActivity: {
+      command: "SUBMIT_REREGISTRATION",
+      actorType: "FAMILY",
+      at: "2026-11-01T08:00:00.000Z",
+    },
+  };
+}

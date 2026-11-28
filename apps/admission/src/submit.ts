@@ -77,6 +77,12 @@ export function explainSubmit(error: Error, draft: Draft): SubmitFailure {
         wayOut: true,
       };
     }
+    if (error.code === "OPEN_IN_EARLIER_CYCLE") {
+      return {
+        message: `Anak dengan NIK ini masih punya pendaftaran yang belum selesai di ${school}. Lanjutkan pendaftaran itu dari halaman utama. Kalau bukan kamu yang mendaftarkannya, hubungi panitia.`,
+        wayOut: true,
+      };
+    }
     if (error.code === "TOO_MANY_CHILDREN") {
       return {
         message: `Satu akun bisa mendaftarkan paling banyak ${CHILDREN_PER_ACCOUNT} anak, dan akun ini sudah mencapainya. Anak berikutnya bisa didaftarkan dengan akun lain.`,

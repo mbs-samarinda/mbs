@@ -13,17 +13,20 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { buildApp } from "../../app.ts";
+import { OpenInEarlierCycleError } from "../../errors.ts";
 import { FAMILY_HOST, STAFF_HOST, testConfig } from "../../test/config.ts";
 import { resetTables } from "../../test/reset.ts";
 import { sessionCookie } from "../auth/auth.ts";
 import type { StaffContext } from "../auth/authorization.ts";
-import { applyCommand, submitApplication, type Actor } from "./service.ts";
+import { applyCommand, saveProfile, submitApplication, type Actor } from "./service.ts";
 
 const app = await buildApp(testConfig());
 const db = app.db;
 const OUTBOX = { familyAppUrl: "http://localhost:5173" };
 const DAY = 86_400_000;
 const FAMILY: Actor = { type: "FAMILY", userId: "family-a" };
+const NADIA = "6472010101019001";
+const OTHER = "6472010101019002";
 
 beforeAll(() => app.ready());
 afterAll(() => app.close());
@@ -636,6 +639,124 @@ describe("the dashboard", () => {
     const dashboard = await ok<CommitteeDashboard>("dashboard/get", {}, cookie);
     expect(dashboard).toMatchObject({ needsCommittee: 1 });
     expect(dashboard.oldestWaitingSince).toBe(row!.changedAt.toISOString());
+  });
+});
+
+describe("what an earlier cycle left unfinished", () => {
+  /** Closes the cycle the setup opened and opens a newer one, as an administrator does. */
+  async function openNewerCycle() {
+    await db
+      .update(schema.admissionCycles)
+      .set({ status: "CLOSED" })
+      .where(eq(schema.admissionCycles.id, cycleId));
+    const [cycle] = await db
+      .insert(schema.admissionCycles)
+      .values({
+        name: "PPDB 2028/2029",
+        registrationOpenAt: new Date(Date.now() - 1000),
+        registrationCloseAt: new Date(Date.now() + 30 * DAY),
+        resultPublishAt: new Date(Date.now() + 60 * DAY),
+        defaultFee: 250_000,
+        status: "OPEN",
+      })
+      .returning();
+    cycleId = cycle!.id;
+  }
+
+  it("keeps it in the list, the counts and its own page, and staff can still act", async () => {
+    const left = await register("smp", { childFullName: "Nadia Lestari" });
+    await walk(left, [[FAMILY, "UPLOAD_PAYMENT_PROOF"]]);
+    await openNewerCycle();
+    const now = await register("smp", { childFullName: "Aisyah Baru" });
+    const { cookie } = await signIn("STAFF", ["smp"]);
+
+    const all = await list(cookie);
+    expect(all.rows.map((row) => row.id).toSorted()).toEqual([left, now].toSorted());
+    expect(all).toMatchObject({ total: 2, carried: 1 });
+    expect(all.rows.find((row) => row.id === left)).toMatchObject({
+      pastCycle: "PPDB 2027/2028",
+      stage: "PAYMENT_REVIEW",
+      needsCommittee: true,
+    });
+    expect(all.rows.find((row) => row.id === now)!.pastCycle).toBeNull();
+
+    const past = await list(cookie, { view: "PAST_CYCLE" });
+    expect(past.rows.map((row) => row.id)).toEqual([left]);
+    expect(past).toMatchObject({ total: 1, carried: 1 });
+
+    const waiting = await list(cookie, { view: "NEEDS_COMMITTEE" });
+    const dashboard = await ok<CommitteeDashboard>("dashboard/get", {}, cookie);
+    // Every number counts what its own list shows.
+    expect(dashboard.total).toBe(all.total);
+    expect(dashboard.needsCommittee).toBe(waiting.total);
+
+    expect(await detail(cookie, left)).toMatchObject({ pastCycle: "PPDB 2027/2028" });
+    expect((await note(cookie, left, "Ditunggu transfernya.")).statusCode).toBe(200);
+  });
+
+  it("drops it once it ends, and never shows one that had already ended", async () => {
+    const ended = await register("smp", { childFullName: "Sudah Selesai" });
+    await walk(ended, [[walker, "WITHDRAW"]]);
+    const left = await register("smk", { childFullName: "Belum Selesai" });
+    await openNewerCycle();
+    const { cookie } = await signIn("STAFF", ["smp", "smk"]);
+
+    const all = await list(cookie);
+    expect(all.rows.map((row) => row.id)).toEqual([left]);
+    expect(all).toMatchObject({ total: 1, carried: 1 });
+    expect((await rpc("applications/get", { applicationId: ended }, cookie)).statusCode).toBe(404);
+    expect((await note(cookie, ended, "Halo?")).statusCode).toBe(404);
+
+    // Ending it is the only way out of the committee's lists.
+    await walk(left, [[walker, "WITHDRAW"]]);
+    expect(await list(cookie)).toMatchObject({ rows: [], total: 0, carried: 0 });
+    expect((await rpc("applications/get", { applicationId: left }, cookie)).statusCode).toBe(404);
+  });
+
+  it("refuses the same child at that school again while the earlier one is open", async () => {
+    const child = { childFullName: "Nadia Lestari", nik: NADIA };
+    const left = await register("smp", child);
+    await openNewerCycle();
+
+    const again = register("smp", child);
+
+    await expect(again).rejects.toBeInstanceOf(OpenInEarlierCycleError);
+    const message = await again.catch((error: Error) => error.message);
+    expect(message).not.toContain("Nadia");
+    expect((await db.select().from(schema.applications)).map((row) => row.id)).toEqual([left]);
+  });
+
+  it("lets the same child register at another school, and here once the earlier one ended", async () => {
+    const child = { childFullName: "Nadia Lestari", nik: NADIA };
+    const left = await register("smp", child);
+    await openNewerCycle();
+
+    // Another school never saw this child.
+    await expect(register("smk", child)).resolves.toBeTruthy();
+
+    await walk(left, [[walker, "WITHDRAW"]]);
+    await expect(register("smp", child)).resolves.toBeTruthy();
+  });
+
+  it("refuses an edit that moves a NIK onto an earlier cycle's open application", async () => {
+    await register("smp", { childFullName: "Nadia Lestari", nik: NADIA });
+    await openNewerCycle();
+    const now = await register("smp", { childFullName: "Aisyah Baru", nik: OTHER });
+
+    const edit = saveProfile(
+      db,
+      {
+        applicationId: now,
+        actor: FAMILY,
+        profile: profile({ childFullName: "Aisyah Baru", nik: NADIA }),
+        expectedSeq: 1,
+        idempotencyKey: null,
+      },
+      OUTBOX,
+    );
+
+    await expect(edit).rejects.toBeInstanceOf(OpenInEarlierCycleError);
+    expect(await nikOf(now)).toBe(OTHER);
   });
 });
 

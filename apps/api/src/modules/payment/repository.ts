@@ -1,8 +1,12 @@
-import { PAYMENT_QUEUE_PAGE_SIZE } from "@mbs/api-contract";
+import { PAYMENT_QUEUE_PAGE_SIZE, type SchoolKey } from "@mbs/api-contract";
 import { schema, type Database, type Transaction } from "@mbs/db";
-import { and, asc, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull, sql } from "drizzle-orm";
 
-import { currentCycleId } from "../application/committee-repository.ts";
+import {
+  fromPastCycle,
+  inCommitteeScope,
+  pastCycleName,
+} from "../application/committee-repository.ts";
 
 type Reader = Database | Transaction;
 
@@ -73,7 +77,7 @@ const PAYMENT_FOR_STAFF = {
 export async function findPaymentForStaff(
   tx: Reader,
   paymentId: string,
-  schoolKeys: readonly string[],
+  schoolKeys: readonly SchoolKey[],
 ) {
   const [found] = await tx
     .select(PAYMENT_FOR_STAFF)
@@ -81,7 +85,7 @@ export async function findPaymentForStaff(
     .innerJoin(applications, eq(applications.id, payments.applicationId))
     .innerJoin(schools, eq(schools.id, applications.schoolId))
     .innerJoin(files, eq(files.id, payments.fileId))
-    .where(and(eq(payments.id, paymentId), inArray(schools.key, [...schoolKeys])))
+    .where(and(eq(payments.id, paymentId), inCommitteeScope(schoolKeys)))
     .limit(1);
   return found ?? null;
 }
@@ -147,17 +151,23 @@ export async function countAttemptsUpTo(tx: Reader, payment: PaymentRow) {
   return row?.attempt ?? 1;
 }
 
-export async function listWaitingProofs(tx: Reader, schoolKeys: readonly string[], page: number) {
+export async function listWaitingProofs(
+  tx: Reader,
+  schoolKeys: readonly SchoolKey[],
+  page: number,
+) {
   const waiting = and(
     isNull(paymentReviews.id),
-    inArray(schools.key, [...schoolKeys]),
-    eq(applications.admissionCycleId, currentCycleId),
+    inCommitteeScope(schoolKeys),
     eq(applications.stage, "PAYMENT_REVIEW"),
   );
 
   const [[total], rows] = await Promise.all([
     tx
-      .select({ total: count() })
+      .select({
+        total: count(),
+        carried: sql<number>`count(*) filter (where ${fromPastCycle})::int`,
+      })
       .from(payments)
       .innerJoin(applications, eq(applications.id, payments.applicationId))
       .innerJoin(schools, eq(schools.id, applications.schoolId))
@@ -172,6 +182,7 @@ export async function listWaitingProofs(tx: Reader, schoolKeys: readonly string[
         amountDue: payments.amountDue,
         sentAt: payments.createdAt,
         childName: newestProfile("childFullName"),
+        pastCycle: pastCycleName,
         attempt: sql<number>`(
           select count(*)::int from ${payments} earlier
           where earlier.application_id = ${applications.id}
@@ -189,7 +200,7 @@ export async function listWaitingProofs(tx: Reader, schoolKeys: readonly string[
       .offset((page - 1) * PAYMENT_QUEUE_PAGE_SIZE),
   ]);
 
-  return { rows, total: total?.total ?? 0 };
+  return { rows, total: total?.total ?? 0, carried: total?.carried ?? 0 };
 }
 
 export async function findNewestPayment(tx: Reader, applicationId: string) {

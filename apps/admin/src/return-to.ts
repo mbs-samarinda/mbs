@@ -3,7 +3,7 @@ import { isSchoolKey, type SchoolKey } from "@mbs/school-config";
 /** Indonesian keys, like `/masuk?lanjut=`. Every key is always set, so nothing unchecked slips through. */
 export type ListSearch = {
   sekolah?: SchoolKey | undefined;
-  tampil?: "perlu" | undefined;
+  tampil?: "perlu" | "lalu" | undefined;
   cari?: string | undefined;
   halaman?: number | undefined;
 };
@@ -22,7 +22,7 @@ export function parseListSearch(search: { [K in keyof ListSearch]?: unknown }): 
       typeof search.sekolah === "string" && isSchoolKey(search.sekolah)
         ? search.sekolah
         : undefined,
-    tampil: search.tampil === "perlu" ? "perlu" : undefined,
+    tampil: search.tampil === "perlu" || search.tampil === "lalu" ? search.tampil : undefined,
     cari: cari || undefined,
     halaman: Number.isInteger(halaman) && halaman > 1 ? halaman : undefined,
   };

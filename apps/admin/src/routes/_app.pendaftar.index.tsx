@@ -1,4 +1,8 @@
-import type { CommitteeApplicationRow, ListApplicationsInput } from "@mbs/api-contract";
+import type {
+  CommitteeApplicationPage,
+  CommitteeApplicationRow,
+  ListApplicationsInput,
+} from "@mbs/api-contract";
 import { SCHOOL_KEYS } from "@mbs/school-config";
 import { buttonVariants } from "@mbs/ui/components/button";
 import { useSuspenseQuery } from "@tanstack/react-query";
@@ -35,10 +39,16 @@ export const Route = createFileRoute("/_app/pendaftar/")({
   component: List,
 });
 
+const VIEWS = {
+  semua: "ALL",
+  perlu: "NEEDS_COMMITTEE",
+  lalu: "PAST_CYCLE",
+} as const satisfies Record<string, ListApplicationsInput["view"]>;
+
 function toInput(search: ListSearch): ListApplicationsInput {
   return {
     school: search.sekolah,
-    view: search.tampil === "perlu" ? "NEEDS_COMMITTEE" : "ALL",
+    view: VIEWS[search.tampil ?? "semua"],
     q: search.cari,
     page: search.halaman ?? 1,
   };
@@ -72,7 +82,7 @@ function List() {
           <h1 tabIndex={-1} className="text-2xl font-semibold outline-none">
             Pendaftar
           </h1>
-          <p className="text-sm text-muted-foreground">{summary(data.total, search)}</p>
+          <p className="text-sm text-pretty text-muted-foreground">{summary(data, search)}</p>
         </div>
         <SearchBox value={search.cari} />
       </div>
@@ -105,6 +115,14 @@ function List() {
         >
           Perlu dicek
         </Link>
+        <Link
+          to="/pendaftar"
+          search={{ tampil: "lalu", cari: search.cari }}
+          activeOptions={EXACT_MATCH}
+          className={chipClass(search.tampil === "lalu")}
+        >
+          Periode lalu
+        </Link>
       </nav>
 
       {data.rows.length > 0 ? (
@@ -126,9 +144,11 @@ function List() {
         <p className="py-10 text-center text-sm text-pretty text-muted-foreground">
           {data.total > 0
             ? "Halaman ini kosong."
-            : filtered
-              ? "Tidak ada pendaftar yang cocok."
-              : "Belum ada pendaftar."}
+            : search.tampil === "lalu" && !search.cari && !search.sekolah
+              ? "Tidak ada sisa dari periode lalu."
+              : filtered
+                ? "Tidak ada pendaftar yang cocok."
+                : "Belum ada pendaftar."}
         </p>
       )}
 
@@ -153,15 +173,16 @@ function List() {
   );
 }
 
-function summary(total: number, search: ListSearch) {
-  const children = `${formatCount(total)} anak`;
-  if (search.tampil === "perlu") {
-    return search.sekolah
-      ? `${children} di ${schoolShortName(search.sekolah)} menunggu panitia`
-      : `${children} menunggu panitia`;
+/** Every number here counts the rows this list shows, so it never disagrees with the list. */
+function summary(data: CommitteeApplicationPage, search: ListSearch) {
+  const children = `${formatCount(data.total)} anak`;
+  const at = search.sekolah ? ` di ${schoolShortName(search.sekolah)}` : "";
+  if (search.tampil === "lalu") {
+    return `${children}${at} dari periode lalu yang belum selesai`;
   }
-  if (search.sekolah) return `${children} di ${schoolShortName(search.sekolah)}`;
-  return children;
+  const carried = data.carried > 0 ? `, ${formatCount(data.carried)} dari periode lalu` : "";
+  if (search.tampil === "perlu") return `${children}${at} menunggu panitia${carried}`;
+  return `${children}${at}${carried}`;
 }
 
 /** A link, so Enter opens it and the browser's own back returns here. */
@@ -201,8 +222,15 @@ function Row({ row, search }: { row: CommitteeApplicationRow; search: ListSearch
           </span>
           <span className="text-muted-foreground tabular-nums">{row.guardianPhone}</span>
         </span>
-        <span className="max-md:pl-12">
-          <Stage stage={row.stage} needsCommittee={row.needsCommittee} />
+        <span className="grid min-w-0 gap-0.5 max-md:pl-12">
+          <span className="justify-self-start">
+            <Stage stage={row.stage} needsCommittee={row.needsCommittee} />
+          </span>
+          {row.pastCycle && (
+            <span className="truncate text-xs text-muted-foreground" title={row.pastCycle}>
+              {row.pastCycle}
+            </span>
+          )}
         </span>
         <span className="grid min-w-0 text-sm max-md:hidden">
           <span className="truncate" title={commandLabel(row.lastActivity.command)}>

@@ -61,6 +61,7 @@ export function stubApi(answers: Record<string, Answers>, serverClock?: string) 
 const DECLARED = new Set([
   "REGISTRATION_CLOSED",
   "DUPLICATE_APPLICATION",
+  "OPEN_IN_EARLIER_CYCLE",
   "TOO_MANY_CHILDREN",
   "IDEMPOTENCY_KEY_REUSED",
   "NO_MATCH",
