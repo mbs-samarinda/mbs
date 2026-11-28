@@ -266,7 +266,9 @@ function Pane({ applicationId }: { applicationId: string }) {
   // The keys act on the same things the buttons do, so what they can do lives
   // here rather than inside each button.
   const [asking, setAsking] = useState(false);
-  const [shown, setShown] = useState(false);
+  // Which document has shown, not whether one has: a PDF must be opened before
+  // it can be marked, and moving to it must not inherit the last one's unlock.
+  const [shownId, setShownId] = useState<string | null>(null);
   const reasonId = useId();
   const sender = useRef<(() => void) | null>(null);
   const register = useCallback((run: (() => void) | null) => {
@@ -304,6 +306,7 @@ function Pane({ applicationId }: { applicationId: string }) {
     setOpenType(type);
     setAsking(false);
   };
+  const shown = current !== undefined && shownId === current.documentId;
   const decided = current && (current.decision ?? marks[current.documentId]?.decision);
   const keys: Keys = {
     verify:
@@ -388,7 +391,7 @@ function Pane({ applicationId }: { applicationId: string }) {
             setAsking={setAsking}
             reasonId={reasonId}
             shown={shown}
-            setShown={setShown}
+            setShown={(value) => setShownId(value ? current.documentId : null)}
             mark={marks[current.documentId]}
             setMark={(mark) =>
               setMarks((old) =>
