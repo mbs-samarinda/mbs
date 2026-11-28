@@ -60,7 +60,7 @@ export const STAGE_COPY: Record<FamilyStage, StageCopy> = {
     at: "DOCUMENTS",
     next: (application) =>
       sentBack(application, "REQUEST_DOCUMENT_FIX")
-        ? "Ada dokumen yang perlu diperbaiki. Tempat mengunggahnya akan muncul di halaman ini."
+        ? "Ada dokumen yang perlu diperbaiki. Buka halaman dokumen, baca catatan panitia, lalu unggah ulang."
         : documentsToPrepare(application.documents),
   },
   DOCUMENTS_REVIEW: {
@@ -207,7 +207,7 @@ function documentsToPrepare(documents: FamilyApplication["documents"]) {
     required && `Siapkan ${required}.`,
     optional && `Kalau ada, siapkan juga ${optional}.`,
     documents.length > 0
-      ? "Tempat mengunggahnya akan muncul di halaman ini."
+      ? "Unggah tiap dokumen di halaman dokumen, lalu pilih cara wawancaranya."
       : "Daftar dokumennya akan muncul di halaman ini.",
   ]
     .filter(Boolean)

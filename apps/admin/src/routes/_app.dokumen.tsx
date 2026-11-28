@@ -27,7 +27,7 @@ import {
   ZoomInIcon,
   ZoomOutIcon,
 } from "lucide-react";
-import { useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { SchoolMark } from "../committee-ui.tsx";
 import { formatBytes, formatCount, formatShortDateTime, formatWaited } from "../format.ts";
@@ -178,6 +178,81 @@ function Queue({
 /** What the staff member has marked in this sitting. Nothing is sent until "Kirim hasil". */
 type Marks = Record<string, { decision: DocumentDecision; reason?: string }>;
 
+/** What the keys can do right now. An absent one is a key that does nothing. */
+type Keys = {
+  verify?: (() => void) | undefined;
+  ask?: (() => void) | undefined;
+  step?: ((by: number) => void) | undefined;
+  send?: (() => void) | undefined;
+};
+
+/**
+ * One document after another all day, so the whole review works from the home
+ * row. A single letter never fires from inside the reason box, and the only
+ * shortcut that sends anything needs Ctrl.
+ */
+function Shortcuts(keys: Keys) {
+  const latest = useRef(keys);
+  useEffect(() => {
+    latest.current = keys;
+  });
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target;
+      const typing =
+        target instanceof HTMLElement &&
+        (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+      if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+        latest.current.send?.();
+        return;
+      }
+      if (typing || event.ctrlKey || event.metaKey || event.altKey) return;
+      const act: Record<string, (() => void) | undefined> = {
+        s: latest.current.verify,
+        p: latest.current.ask,
+        j: () => latest.current.step?.(1),
+        k: () => latest.current.step?.(-1),
+      };
+      const run = act[event.key.toLowerCase()];
+      if (!run) return;
+      event.preventDefault();
+      run();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  return null;
+}
+
+function KeyHint({ children }: { children: ReactNode }) {
+  return (
+    <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-sans text-[11px] text-muted-foreground">
+      {children}
+    </kbd>
+  );
+}
+
+function KeyHints() {
+  return (
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
+      <span className="flex items-center gap-1">
+        <KeyHint>S</KeyHint> sesuai
+      </span>
+      <span className="flex items-center gap-1">
+        <KeyHint>P</KeyHint> minta perbaikan
+      </span>
+      <span className="flex items-center gap-1">
+        <KeyHint>J</KeyHint>
+        <KeyHint>K</KeyHint> dokumen lain
+      </span>
+      <span className="flex items-center gap-1">
+        <KeyHint>Ctrl</KeyHint>
+        <KeyHint>Enter</KeyHint> kirim hasil
+      </span>
+    </p>
+  );
+}
+
 function Pane({ applicationId }: { applicationId: string }) {
   const {
     data: review,
@@ -188,6 +263,15 @@ function Pane({ applicationId }: { applicationId: string }) {
   } = useQuery(applicationDocumentsQuery(applicationId));
   const [marks, setMarks] = useState<Marks>({});
   const [openType, setOpenType] = useState<string | null>(null);
+  // The keys act on the same things the buttons do, so what they can do lives
+  // here rather than inside each button.
+  const [asking, setAsking] = useState(false);
+  const [shown, setShown] = useState(false);
+  const reasonId = useId();
+  const sender = useRef<(() => void) | null>(null);
+  const register = useCallback((run: (() => void) | null) => {
+    sender.current = run;
+  }, []);
 
   if (isError) {
     return (
@@ -215,8 +299,36 @@ function Pane({ applicationId }: { applicationId: string }) {
     undecided[0] ??
     review.documents.at(-1);
 
+  // A half-written reason belongs to the document it was about.
+  const open = (type: string) => {
+    setOpenType(type);
+    setAsking(false);
+  };
+  const decided = current && (current.decision ?? marks[current.documentId]?.decision);
+  const keys: Keys = {
+    verify:
+      current && review.canDecide && !decided && shown
+        ? () => setMarks((old) => ({ ...old, [current.documentId]: { decision: "VERIFIED" } }))
+        : undefined,
+    ask:
+      current && review.canDecide && !decided
+        ? () => {
+            setAsking(true);
+            // The box the key just opened is where the typing goes.
+            requestAnimationFrame(() => globalThis.document.getElementById(reasonId)?.focus());
+          }
+        : undefined,
+    step: (by: number) => {
+      const at = review.documents.findIndex((row) => row.type === current?.type);
+      const stepped = review.documents[at + by];
+      if (stepped) open(stepped.type);
+    },
+    send: () => sender.current?.(),
+  };
+
   return (
     <div className="grid min-w-0 content-start gap-4 p-[min(2rem,5vw)] lg:min-h-0 lg:overflow-y-auto">
+      <Shortcuts {...keys} />
       <div className="grid min-w-0 gap-1">
         <h2 className="line-clamp-2 text-lg font-semibold wrap-anywhere" title={review.childName}>
           <Link
@@ -255,7 +367,7 @@ function Pane({ applicationId }: { applicationId: string }) {
                   key={document.documentId}
                   type="button"
                   aria-current={document.type === current.type ? "page" : undefined}
-                  onClick={() => setOpenType(document.type)}
+                  onClick={() => open(document.type)}
                   className={cn(
                     "flex max-w-full min-w-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-muted-foreground hover:bg-muted",
                     document.type === current.type && "bg-muted font-medium text-foreground",
@@ -272,6 +384,11 @@ function Pane({ applicationId }: { applicationId: string }) {
             key={current.documentId}
             review={review}
             document={current}
+            asking={asking}
+            setAsking={setAsking}
+            reasonId={reasonId}
+            shown={shown}
+            setShown={setShown}
             mark={marks[current.documentId]}
             setMark={(mark) =>
               setMarks((old) =>
@@ -285,7 +402,7 @@ function Pane({ applicationId }: { applicationId: string }) {
             refresh={async () => (isStale ? ((await refetch()).data ?? review) : review)}
           />
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-border pt-3">
-            <SendResult review={review} marks={marks} />
+            <SendResult review={review} marks={marks} register={register} />
             <div className="sm:ml-auto">
               <ModeLine mode={review.interviewMode} />
             </div>
@@ -354,17 +471,26 @@ function EarlierFix({ document }: { document: DocumentToReview }) {
 function Document({
   review,
   document,
+  asking,
+  setAsking,
+  reasonId,
+  shown,
+  setShown,
   mark,
   setMark,
   refresh,
 }: {
   review: ApplicationToReview;
   document: DocumentToReview;
+  asking: boolean;
+  setAsking: (asking: boolean) => void;
+  reasonId: string;
+  shown: boolean;
+  setShown: (shown: boolean) => void;
   mark: Marks[string] | undefined;
   setMark: (mark: Marks[string] | null) => void;
   refresh: () => Promise<ApplicationToReview>;
 }) {
-  const [shown, setShown] = useState(false);
   return (
     <>
       <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-3">
@@ -381,6 +507,9 @@ function Document({
           <Actions
             review={review}
             document={document}
+            asking={asking}
+            setAsking={setAsking}
+            reasonId={reasonId}
             mark={mark}
             setMark={setMark}
             canVerify={shown}
@@ -389,6 +518,7 @@ function Document({
       </div>
       <EarlierFix document={document} />
       <FileMeta document={document} />
+      <KeyHints />
       <Viewer
         document={document}
         onShown={setShown}
@@ -407,18 +537,22 @@ function Document({
 function Actions({
   review,
   document,
+  asking,
+  setAsking,
+  reasonId,
   mark,
   setMark,
   canVerify,
 }: {
   review: ApplicationToReview;
   document: DocumentToReview;
+  asking: boolean;
+  setAsking: (asking: boolean) => void;
+  reasonId: string;
   mark: Marks[string] | undefined;
   setMark: (mark: Marks[string] | null) => void;
   canVerify: boolean;
 }) {
-  const reasonId = useId();
-  const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState("");
 
   if (!review.canDecide) {
@@ -532,7 +666,16 @@ function Actions({
  * The one action that leaves the review. Any fix goes back to the family
  * together; all-sesuai moves the application to screening.
  */
-function SendResult({ review, marks }: { review: ApplicationToReview; marks: Marks }) {
+function SendResult({
+  review,
+  marks,
+  register,
+}: {
+  review: ApplicationToReview;
+  marks: Marks;
+  /** So Ctrl+Enter sends exactly what the button sends, under the same rules. */
+  register: (run: (() => void) | null) => void;
+}) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [key, setKey] = useState(() => crypto.randomUUID());
@@ -561,6 +704,11 @@ function SendResult({ review, marks }: { review: ApplicationToReview; marks: Mar
     },
   });
 
+  const ready = left === 0 && !send.isPending && pending.length > 0 && !isHandled(send.error);
+  useEffect(() => {
+    register(ready ? () => send.mutate() : null);
+  }, [ready, register, send]);
+
   if (isHandled(send.error)) {
     return (
       <div className="grid gap-2">
@@ -581,12 +729,7 @@ function SendResult({ review, marks }: { review: ApplicationToReview; marks: Mar
   return (
     <div className="grid gap-2">
       <div className="flex flex-wrap items-center gap-3">
-        <Button
-          size="sm"
-          disabled={left > 0 || send.isPending}
-          focusableWhenDisabled
-          onClick={() => send.mutate()}
-        >
+        <Button size="sm" disabled={!ready} focusableWhenDisabled onClick={() => send.mutate()}>
           {send.isPending ? "Mengirim…" : "Kirim hasil"}
         </Button>
         <span className="text-sm text-pretty text-muted-foreground tabular-nums">
