@@ -144,7 +144,7 @@ function List() {
         <p className="py-10 text-center text-sm text-pretty text-muted-foreground">
           {data.total > 0
             ? "Halaman ini kosong."
-            : search.tampil === "lalu" && !search.cari
+            : search.tampil === "lalu" && !search.cari && !search.sekolah
               ? "Tidak ada sisa dari periode lalu."
               : filtered
                 ? "Tidak ada pendaftar yang cocok."

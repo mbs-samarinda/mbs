@@ -80,8 +80,9 @@ function Carried() {
   const { data } = useQuery(applicationsQuery({ view: "PAST_CYCLE", page: 1 }));
   if (!data || data.total === 0) return null;
 
+  // Only this page's rows are known, so one cycle is named only when they are all of them.
   const cycles = [...new Set(data.rows.map((row) => row.pastCycle))];
-  const from = cycles.length === 1 ? cycles[0] : "periode lalu";
+  const from = cycles.length === 1 && data.rows.length === data.total ? cycles[0] : "periode lalu";
   return (
     <section className="grid content-start gap-3">
       <h2 className="flex flex-wrap items-baseline justify-between gap-x-4 font-semibold">
