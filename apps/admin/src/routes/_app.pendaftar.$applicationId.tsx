@@ -93,6 +93,7 @@ function RecordPage() {
                 <SchoolMark school={application.schoolKey} />
                 <span className="tabular-nums">{application.registrationNumber}</span>
                 <Stage stage={application.stage} needsCommittee={application.needsCommittee} />
+                {application.pastCycle && <span>{application.pastCycle}</span>}
               </p>
             </div>
           </div>

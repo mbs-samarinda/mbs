@@ -36,7 +36,8 @@ import { addNote, type RequestMeta } from "./service.ts";
 import { isEndStage, needsCommittee } from "./stages.ts";
 
 // Reads answer NOT_FOUND for another school's application, never FORBIDDEN, so
-// a staff member cannot learn which ids exist elsewhere.
+// a staff member cannot learn which ids exist elsewhere. Scope is the caller's
+// schools in the current cycle, plus what an earlier cycle left unfinished.
 
 const RECENT_ACTIVITY = 5;
 
@@ -101,9 +102,9 @@ export async function listForCommittee(
     ? staff.schoolKeys.filter((key) => key === input.school)
     : staff.schoolKeys;
   const page = { page: input.page, pageSize: COMMITTEE_PAGE_SIZE } as const;
-  if (schoolKeys.length === 0) return { rows: [], total: 0, ...page };
+  if (schoolKeys.length === 0) return { rows: [], total: 0, carried: 0, ...page };
 
-  const { rows, total } = await listCommitteeApplications(db, {
+  const { rows, total, carried } = await listCommitteeApplications(db, {
     schoolKeys,
     view: input.view,
     q: input.q || undefined,
@@ -120,6 +121,7 @@ export async function listForCommittee(
       guardianPhone: row.guardianPhone,
       stage: row.stage,
       needsCommittee: needsCommittee(row.stage),
+      pastCycle: row.pastCycle,
       stageChangedAt: row.stageChangedAt.toISOString(),
       lastActivity: {
         command: row.lastCommand,
@@ -128,6 +130,7 @@ export async function listForCommittee(
       },
     })),
     total,
+    carried,
     ...page,
   };
 }
@@ -169,6 +172,7 @@ export async function loadForCommittee(
     schoolKey: schoolKeyOf(found.schoolKey),
     stage: found.stage,
     needsCommittee: needsCommittee(found.stage),
+    pastCycle: found.pastCycle,
     stageChangedAt: found.stageChangedAt.toISOString(),
     lastEventSeq: found.lastEventSeq,
     profile: found.profile,

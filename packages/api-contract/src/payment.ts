@@ -92,12 +92,16 @@ export const WaitingProof = z.object({
   sentAt: At,
   /** 1 for a first proof, higher after a rejection. */
   attempt: z.int().min(1),
+  /** The cycle the child registered in, named only when that is not the current one. */
+  pastCycle: z.string().nullable(),
 });
 export type WaitingProof = z.infer<typeof WaitingProof>;
 
 export const WaitingProofPage = z.object({
   rows: z.array(WaitingProof),
   total: z.int().nonnegative(),
+  /** How many of `total` came from an earlier cycle. */
+  carried: z.int().nonnegative(),
   page: z.int().min(1),
   pageSize: z.literal(PAYMENT_QUEUE_PAGE_SIZE),
 });

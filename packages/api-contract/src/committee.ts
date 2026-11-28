@@ -9,8 +9,8 @@ import {
 } from "./application.ts";
 import { SchoolKey } from "./schemas.ts";
 
-// What the committee reads. Every answer is limited to the caller's schools and
-// the current cycle.
+// What the committee reads. Every answer is limited to the caller's schools, and
+// to the current cycle plus whatever an earlier cycle left unfinished.
 
 const At = z.iso.datetime();
 
@@ -86,7 +86,7 @@ export type CommitteeDashboard = z.infer<typeof CommitteeDashboard>;
 
 export const COMMITTEE_PAGE_SIZE = 50;
 
-export const CommitteeView = z.enum(["ALL", "NEEDS_COMMITTEE"]);
+export const CommitteeView = z.enum(["ALL", "NEEDS_COMMITTEE", "PAST_CYCLE"]);
 export type CommitteeView = z.infer<typeof CommitteeView>;
 
 /** Search never matches a NIK: the query sits in the address bar and the browser history. */
@@ -108,6 +108,8 @@ export const CommitteeApplicationRow = z.object({
   stage: ApplicationStage,
   /** The committee acts next. */
   needsCommittee: z.boolean(),
+  /** The cycle it registered in, named only when that is not the current one. */
+  pastCycle: z.string().nullable(),
   stageChangedAt: At,
   lastActivity: z.object({ command: ApplicationCommand, actorType: ActorType, at: At }),
 });
@@ -116,6 +118,8 @@ export type CommitteeApplicationRow = z.infer<typeof CommitteeApplicationRow>;
 export const CommitteeApplicationPage = z.object({
   rows: z.array(CommitteeApplicationRow),
   total: z.int().nonnegative(),
+  /** How many of `total` came from an earlier cycle. */
+  carried: z.int().nonnegative(),
   page: z.int().min(1),
   pageSize: z.literal(COMMITTEE_PAGE_SIZE),
 });
@@ -157,6 +161,8 @@ export const CommitteeApplication = z.object({
   schoolKey: SchoolKey,
   stage: ApplicationStage,
   needsCommittee: z.boolean(),
+  /** The cycle it registered in, named only when that is not the current one. */
+  pastCycle: z.string().nullable(),
   stageChangedAt: At,
   lastEventSeq: z.int().min(1),
   profile: StoredApplicantProfile,

@@ -300,6 +300,50 @@ describe("the committee deciding", () => {
     expect(narrow.rows[0]!.schoolKey).toBe("sma");
   });
 
+  it("keeps an earlier cycle's unpaid proof in the queue, named by its cycle", async () => {
+    const left = await register();
+    await upload(left.id);
+    // An administrator closes the cycle and opens the next one.
+    await db
+      .update(schema.admissionCycles)
+      .set({ status: "CLOSED" })
+      .where(eq(schema.admissionCycles.id, cycleId));
+    const [next] = await db
+      .insert(schema.admissionCycles)
+      .values({
+        name: "2028/2029",
+        registrationOpenAt: new Date(Date.now() - 1000),
+        registrationCloseAt: new Date(Date.now() + 30 * DAY),
+        resultPublishAt: new Date(Date.now() + 60 * DAY),
+        defaultFee: FEE,
+        status: "OPEN",
+      })
+      .returning();
+    cycleId = next!.id;
+    const now = await register({ userId: "family-2" });
+    await upload(now.id, "family-2");
+
+    const queue = await payment.listProofQueue(db, staff, { page: 1 });
+
+    expect(queue).toMatchObject({ total: 2, carried: 1 });
+    expect(queue.rows.map((row) => row.pastCycle)).toEqual(["2027/2028", null]);
+
+    // And the desk can still decide it.
+    const paymentId = await waitingProofId(left.id);
+    await payment.openProof(db, files, staff, paymentId, {});
+    await payment.decideProof(
+      db,
+      staff,
+      { paymentId, decision: "APPROVED", idempotencyKey: crypto.randomUUID() },
+      {},
+      OUTBOX,
+    );
+    expect(await payment.listProofQueue(db, staff, { page: 1 })).toMatchObject({
+      total: 1,
+      carried: 0,
+    });
+  });
+
   it("records one audit row each time a staff member opens a proof", async () => {
     const application = await register();
     await upload(application.id);

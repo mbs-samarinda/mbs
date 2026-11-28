@@ -151,7 +151,7 @@ export async function listProofQueue(
   staff: StaffContext,
   input: ListWaitingProofsInput,
 ): Promise<WaitingProofPage> {
-  const { rows, total } = await listWaitingProofs(db, staff.schoolKeys, input.page);
+  const { rows, total, carried } = await listWaitingProofs(db, staff.schoolKeys, input.page);
   return {
     rows: rows.map((row) => ({
       paymentId: row.paymentId,
@@ -162,8 +162,10 @@ export async function listProofQueue(
       amountDue: row.amountDue,
       sentAt: row.sentAt.toISOString(),
       attempt: row.attempt,
+      pastCycle: row.pastCycle,
     })),
     total,
+    carried,
     page: input.page,
     pageSize: PAYMENT_QUEUE_PAGE_SIZE,
   };

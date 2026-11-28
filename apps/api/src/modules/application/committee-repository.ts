@@ -5,6 +5,7 @@ import {
   type SchoolKey,
 } from "@mbs/api-contract";
 import { schema, type Database } from "@mbs/db";
+import { END_STAGES } from "@mbs/school-config";
 import {
   and,
   asc,
@@ -14,6 +15,7 @@ import {
   ilike,
   inArray,
   ne,
+  notInArray,
   or,
   sql,
   type AnyColumn,
@@ -62,12 +64,34 @@ export const currentCycleId = sql`(
   limit 1
 )`;
 
-function inScope(schoolKeys: readonly SchoolKey[]) {
+/** True for an application the current cycle did not register. */
+export const fromPastCycle = ne(applications.admissionCycleId, currentCycleId);
+
+/**
+ * What the committee may read and act on: its own schools, in the current cycle,
+ * plus whatever an earlier cycle left unfinished. A child the committee never
+ * finished does not disappear the day a new cycle opens. One that did finish
+ * stays out of reach, because only the current cycle is the committee's work.
+ *
+ * Every committee read and every staff write goes through this, the payment
+ * queue included, so a row that shows up can always be acted on.
+ */
+export function inCommitteeScope(schoolKeys: readonly SchoolKey[]) {
   return and(
-    eq(applications.admissionCycleId, currentCycleId),
     inArray(schools.key, [...schoolKeys]),
+    or(
+      eq(applications.admissionCycleId, currentCycleId),
+      notInArray(applications.stage, [...END_STAGES]),
+    ),
   );
 }
+
+/** The cycle's name, and null when that cycle is the current one. */
+export const pastCycleName = sql<string | null>`(
+  select ${admissionCycles.name} from ${admissionCycles}
+  where ${admissionCycles.id} = ${applications.admissionCycleId}
+    and ${admissionCycles.id} <> ${currentCycleId}
+)`;
 
 function newestProfile(db: Database) {
   return db
@@ -118,10 +142,11 @@ export async function listCommitteeApplications(db: Database, filter: ListFilter
   ];
   const searched = newestProfile(db);
   const where = and(
-    inScope(filter.schoolKeys),
+    inCommitteeScope(filter.schoolKeys),
     filter.view === "NEEDS_COMMITTEE"
       ? inArray(applications.stage, [...COMMITTEE_STAGES])
       : undefined,
+    filter.view === "PAST_CYCLE" ? fromPastCycle : undefined,
     pattern
       ? or(
           ilike(field(searched, "childFullName"), pattern),
@@ -137,7 +162,10 @@ export async function listCommitteeApplications(db: Database, filter: ListFilter
     .innerJoin(schools, eq(schools.id, applications.schoolId))
     .$dynamic();
   let totalQuery = db
-    .select({ total: count() })
+    .select({
+      total: count(),
+      carried: sql<number>`count(*) filter (where ${fromPastCycle})::int`,
+    })
     .from(applications)
     .innerJoin(schools, eq(schools.id, applications.schoolId))
     .$dynamic();
@@ -162,6 +190,7 @@ export async function listCommitteeApplications(db: Database, filter: ListFilter
       guardianName: field(profile, "guardianName"),
       guardianPhone: field(profile, "guardianPhone"),
       stage: applications.stage,
+      pastCycle: pastCycleName,
       stageChangedAt: applications.stageChangedAt,
       lastCommand: applicationEvents.command,
       lastActorType: applicationEvents.actorType,
@@ -181,7 +210,7 @@ export async function listCommitteeApplications(db: Database, filter: ListFilter
     .orderBy(...order);
 
   const [found, [counted]] = await Promise.all([rows, totalQuery.where(where)]);
-  return { rows: found, total: counted!.total };
+  return { rows: found, total: counted!.total, carried: counted!.carried };
 }
 
 const waiting = inArray(applications.stage, [...COMMITTEE_STAGES]);
@@ -225,7 +254,7 @@ export async function countForDashboard(db: Database, schoolKeys: readonly Schoo
     .from(applications)
     .innerJoin(schools, eq(schools.id, applications.schoolId))
     .innerJoinLateral(history, sql`true`)
-    .where(inScope(schoolKeys))
+    .where(inCommitteeScope(schoolKeys))
     .groupBy(schools.key);
 }
 
@@ -253,12 +282,12 @@ export async function listRecentEvents(
     .innerJoin(schools, eq(schools.id, applications.schoolId))
     .innerJoinLateral(profile, sql`true`)
     .leftJoin(staffUsers, staffActor(applicationEvents.actorType, applicationEvents.actorId))
-    .where(inScope(schoolKeys))
+    .where(inCommitteeScope(schoolKeys))
     .orderBy(desc(applicationEvents.createdAt), desc(applicationEvents.id))
     .limit(limit);
 }
 
-/** Null when the application is not in the caller's schools or the current cycle. */
+/** Null when the application is not in the caller's schools or out of the committee's scope. */
 export async function findCommitteeApplication(
   db: Database,
   schoolKeys: readonly SchoolKey[],
@@ -271,6 +300,7 @@ export async function findCommitteeApplication(
       registrationNumber: applications.registrationNumber,
       schoolKey: schools.key,
       stage: applications.stage,
+      pastCycle: pastCycleName,
       stageChangedAt: applications.stageChangedAt,
       lastEventSeq: applications.lastEventSeq,
       profile: profile.data,
@@ -280,7 +310,7 @@ export async function findCommitteeApplication(
     .innerJoin(schools, eq(schools.id, applications.schoolId))
     .innerJoinLateral(profile, sql`true`)
     .innerJoin(user, eq(user.id, applications.createdByUserId))
-    .where(and(eq(applications.id, applicationId), inScope(schoolKeys)))
+    .where(and(eq(applications.id, applicationId), inCommitteeScope(schoolKeys)))
     .limit(1);
   return rows[0] ?? null;
 }
@@ -295,7 +325,7 @@ export async function isInCommitteeScope(
     .select({ id: applications.id })
     .from(applications)
     .innerJoin(schools, eq(schools.id, applications.schoolId))
-    .where(and(eq(applications.id, applicationId), inScope(schoolKeys)))
+    .where(and(eq(applications.id, applicationId), inCommitteeScope(schoolKeys)))
     .limit(1);
   return rows.length > 0;
 }

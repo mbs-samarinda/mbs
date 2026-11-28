@@ -1,13 +1,20 @@
 import { serverNow } from "@mbs/api-client/http";
 import type { CommitteeDashboard } from "@mbs/api-contract";
 import { formatDate } from "@mbs/school-config/format";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { cn } from "cn";
 
-import { eventEntry, SchoolMark, schoolMarkClass, Timeline } from "../committee-ui.tsx";
-import { firstName, formatCount, formatWaited } from "../format.ts";
-import { dashboardQuery } from "../staff.ts";
+import {
+  eventEntry,
+  SchoolMark,
+  schoolMarkClass,
+  Stage,
+  Tile,
+  Timeline,
+} from "../committee-ui.tsx";
+import { firstName, formatAgo, formatCount, formatWaited } from "../format.ts";
+import { applicationsQuery, dashboardQuery } from "../staff.ts";
 
 export const Route = createFileRoute("/_app/")({
   loader: ({ context }) => context.queryClient.ensureQueryData(dashboardQuery),
@@ -26,6 +33,7 @@ function Home() {
         <p className="text-sm text-pretty text-muted-foreground">{cycleLine(data.cycle)}</p>
       </div>
       <Stats data={data} />
+      <Carried />
       <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         <PerSchool perSchool={data.perSchool} />
         <section className="grid content-start gap-4">
@@ -59,6 +67,59 @@ function Home() {
         </section>
       </div>
     </div>
+  );
+}
+
+const CARRIED_SHOWN = 5;
+
+/**
+ * What an earlier cycle left unfinished. The committee's lists and the numbers
+ * above already hold these children; this says where they came from.
+ */
+function Carried() {
+  const { data } = useQuery(applicationsQuery({ view: "PAST_CYCLE", page: 1 }));
+  if (!data || data.total === 0) return null;
+
+  const cycles = [...new Set(data.rows.map((row) => row.pastCycle))];
+  const from = cycles.length === 1 ? cycles[0] : "periode lalu";
+  return (
+    <section className="grid content-start gap-3">
+      <h2 className="flex flex-wrap items-baseline justify-between gap-x-4 font-semibold">
+        Sisa dari {from}
+        <Link
+          to="/pendaftar"
+          search={{ tampil: "lalu" }}
+          className="text-sm font-normal text-muted-foreground hover:text-foreground hover:underline"
+        >
+          Lihat di daftar pendaftar
+        </Link>
+      </h2>
+      <p className="text-sm text-pretty text-muted-foreground">
+        {formatCount(data.total)} anak belum selesai waktu periode baru dibuka. Mereka tetap ada di
+        daftar pendaftar sampai berkasnya selesai, dan ikut terhitung di angka di atas.
+      </p>
+      <ul className="grid divide-y divide-border border-t border-border">
+        {data.rows.slice(0, CARRIED_SHOWN).map((row) => (
+          <li key={row.id}>
+            <Link
+              to="/pendaftar/$applicationId"
+              params={{ applicationId: row.id }}
+              className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5 hover:bg-muted/50"
+            >
+              <Tile name={row.childName} school={row.schoolKey} size="sm" />
+              <span className="min-w-0 flex-1 truncate text-sm font-medium">{row.childName}</span>
+              <span className="text-sm text-muted-foreground tabular-nums">
+                {row.registrationNumber}
+              </span>
+              <Stage stage={row.stage} needsCommittee={row.needsCommittee} />
+              <span className="text-sm text-muted-foreground">
+                {formatAgo(row.lastActivity.at)}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
