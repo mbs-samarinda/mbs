@@ -117,6 +117,8 @@ export const FamilyApplication = FamilyApplicationSummary.extend({
   registrationFee: z.int().nonnegative(),
   /** The registration documents promised when the family submitted. */
   documents: z.array(DocumentRequirement),
+  /** Null until the family picks one, which it does while uploading documents. */
+  interviewMode: InterviewMode.nullable(),
   resultPublishAt: z.iso.datetime(),
   /** Oldest first. */
   events: z.array(FamilyEvent),

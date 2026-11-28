@@ -15,7 +15,7 @@ import {
   type SchoolSetup,
   type SetupGap,
 } from "@mbs/api-contract";
-import { DOCUMENT_TYPES, type SchoolKey } from "@mbs/school-config";
+import { DOCUMENT_LABELS, DOCUMENT_TYPES, type SchoolKey } from "@mbs/school-config";
 import { Alert } from "@mbs/ui/components/alert";
 import {
   AlertDialog,
@@ -59,7 +59,7 @@ import {
 } from "lucide-react";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 
-import { DOCUMENT_LABELS, Field, SchoolMark, schoolShortName } from "../committee-ui.tsx";
+import { Field, SchoolMark, schoolShortName } from "../committee-ui.tsx";
 import { formatRupiah, formatShortDateTime, formatStamp, fromWita, toWita } from "../format.ts";
 import {
   agreementVersionsQuery,

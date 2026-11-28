@@ -18,6 +18,7 @@ import { Route as MasukKodeRouteImport } from "./routes/masuk.kode.tsx";
 import { Route as AppBayarApplicationIdRouteImport } from "./routes/_app.bayar.$applicationId.tsx";
 import { Route as AppDaftarIndexRouteImport } from "./routes/_app.daftar.index.tsx";
 import { Route as AppDaftarLangkahRouteImport } from "./routes/_app.daftar.$langkah.tsx";
+import { Route as AppDokumenApplicationIdRouteImport } from "./routes/_app.dokumen.$applicationId.tsx";
 import { Route as AppStatusApplicationIdRouteImport } from "./routes/_app.status.$applicationId.tsx";
 
 const AppRoute = AppRouteImport.update({
@@ -64,6 +65,11 @@ const AppDaftarLangkahRoute = AppDaftarLangkahRouteImport.update({
   path: "/daftar/$langkah",
   getParentRoute: () => AppRoute,
 } as any);
+const AppDokumenApplicationIdRoute = AppDokumenApplicationIdRouteImport.update({
+  id: "/dokumen/$applicationId",
+  path: "/dokumen/$applicationId",
+  getParentRoute: () => AppRoute,
+} as any);
 const AppStatusApplicationIdRoute = AppStatusApplicationIdRouteImport.update({
   id: "/status/$applicationId",
   path: "/status/$applicationId",
@@ -78,6 +84,7 @@ export interface FileRoutesByFullPath {
   "/masuk/": typeof MasukIndexRoute;
   "/bayar/$applicationId": typeof AppBayarApplicationIdRoute;
   "/daftar/$langkah": typeof AppDaftarLangkahRoute;
+  "/dokumen/$applicationId": typeof AppDokumenApplicationIdRoute;
   "/status/$applicationId": typeof AppStatusApplicationIdRoute;
   "/daftar/": typeof AppDaftarIndexRoute;
 }
@@ -88,6 +95,7 @@ export interface FileRoutesByTo {
   "/masuk": typeof MasukIndexRoute;
   "/bayar/$applicationId": typeof AppBayarApplicationIdRoute;
   "/daftar/$langkah": typeof AppDaftarLangkahRoute;
+  "/dokumen/$applicationId": typeof AppDokumenApplicationIdRoute;
   "/status/$applicationId": typeof AppStatusApplicationIdRoute;
   "/daftar": typeof AppDaftarIndexRoute;
 }
@@ -101,6 +109,7 @@ export interface FileRoutesById {
   "/masuk/": typeof MasukIndexRoute;
   "/_app/bayar/$applicationId": typeof AppBayarApplicationIdRoute;
   "/_app/daftar/$langkah": typeof AppDaftarLangkahRoute;
+  "/_app/dokumen/$applicationId": typeof AppDokumenApplicationIdRoute;
   "/_app/status/$applicationId": typeof AppStatusApplicationIdRoute;
   "/_app/daftar/": typeof AppDaftarIndexRoute;
 }
@@ -114,6 +123,7 @@ export interface FileRouteTypes {
     | "/masuk/"
     | "/bayar/$applicationId"
     | "/daftar/$langkah"
+    | "/dokumen/$applicationId"
     | "/status/$applicationId"
     | "/daftar/";
   fileRoutesByTo: FileRoutesByTo;
@@ -124,6 +134,7 @@ export interface FileRouteTypes {
     | "/masuk"
     | "/bayar/$applicationId"
     | "/daftar/$langkah"
+    | "/dokumen/$applicationId"
     | "/status/$applicationId"
     | "/daftar";
   id:
@@ -136,6 +147,7 @@ export interface FileRouteTypes {
     | "/masuk/"
     | "/_app/bayar/$applicationId"
     | "/_app/daftar/$langkah"
+    | "/_app/dokumen/$applicationId"
     | "/_app/status/$applicationId"
     | "/_app/daftar/";
   fileRoutesById: FileRoutesById;
@@ -211,6 +223,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof AppDaftarLangkahRouteImport;
       parentRoute: typeof AppRoute;
     };
+    "/_app/dokumen/$applicationId": {
+      id: "/_app/dokumen/$applicationId";
+      path: "/dokumen/$applicationId";
+      fullPath: "/dokumen/$applicationId";
+      preLoaderRoute: typeof AppDokumenApplicationIdRouteImport;
+      parentRoute: typeof AppRoute;
+    };
     "/_app/status/$applicationId": {
       id: "/_app/status/$applicationId";
       path: "/status/$applicationId";
@@ -225,6 +244,7 @@ interface AppRouteChildren {
   AppIndexRoute: typeof AppIndexRoute;
   AppBayarApplicationIdRoute: typeof AppBayarApplicationIdRoute;
   AppDaftarLangkahRoute: typeof AppDaftarLangkahRoute;
+  AppDokumenApplicationIdRoute: typeof AppDokumenApplicationIdRoute;
   AppStatusApplicationIdRoute: typeof AppStatusApplicationIdRoute;
   AppDaftarIndexRoute: typeof AppDaftarIndexRoute;
 }
@@ -233,6 +253,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppIndexRoute: AppIndexRoute,
   AppBayarApplicationIdRoute: AppBayarApplicationIdRoute,
   AppDaftarLangkahRoute: AppDaftarLangkahRoute,
+  AppDokumenApplicationIdRoute: AppDokumenApplicationIdRoute,
   AppStatusApplicationIdRoute: AppStatusApplicationIdRoute,
   AppDaftarIndexRoute: AppDaftarIndexRoute,
 };

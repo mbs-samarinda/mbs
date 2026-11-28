@@ -1,0 +1,501 @@
+import {
+  COMMAND_PAYLOADS,
+  DOCUMENT_QUEUE_PAGE_SIZE,
+  DocumentFile,
+  type ApplicationToReview,
+  type BeginDocumentUploadInput,
+  type ChooseInterviewModeInput,
+  type DocumentsPage,
+  type DocumentToReview,
+  type DocumentType,
+  type EarlierUpload,
+  type FamilyDocument,
+  type ListWaitingDocumentsInput,
+  type SaveDocumentInput,
+  type ScreenApplicationInput,
+  type SendDocumentResultInput,
+  type SignedUpload,
+  type SubmitDocumentsInput,
+  type WaitingApplicationPage,
+} from "@mbs/api-contract";
+import type { Database } from "@mbs/db";
+import { DOCUMENT_CONTENT_TYPES, DOCUMENT_MAX_BYTES, isSchoolKey } from "@mbs/school-config";
+
+import {
+  AlreadyHandledError,
+  DocumentsIncompleteError,
+  ForbiddenError,
+  IllegalTransitionError,
+  NotFoundError,
+} from "../../errors.ts";
+import { runCommand, type RequestMeta } from "../application/service.ts";
+import { familyStage } from "../application/stages.ts";
+import { appendAuditLog } from "../audit.ts";
+import type { StaffContext } from "../auth/authorization.ts";
+import { KEY_PREFIXES, type Files } from "../files/service.ts";
+import type { OutboxSettings } from "../notification/outbox.ts";
+import {
+  findApplicationForStaff,
+  insertDocument,
+  insertDocumentReview,
+  listRequirements,
+  listUploads,
+  listWaitingApplications,
+  loadApplicationForFamily,
+  lockDocumentsForReview,
+  type Upload,
+} from "./repository.ts";
+
+const STAGE = "REGISTRATION";
+
+/**
+ * The newest upload of each type and the one before it. A document's state is
+ * read from these two rows, never stored, so a re-upload can never leave a
+ * stale status behind.
+ */
+function byType(uploads: readonly Upload[]) {
+  const grouped = new Map<string, Upload[]>();
+  for (const upload of uploads) {
+    const list = grouped.get(upload.type) ?? [];
+    list.push(upload);
+    grouped.set(upload.type, list);
+  }
+  return grouped;
+}
+
+function earlier(list: readonly Upload[]): EarlierUpload | null {
+  const before = list.at(-2);
+  if (!before || before.reason === null) return null;
+  return { attempt: list.length - 1, sentAt: before.sentAt.toISOString(), reason: before.reason };
+}
+
+function documentState(
+  newest: Upload | undefined,
+  familyHoldsIt: boolean,
+): FamilyDocument["state"] {
+  if (!newest) return "MISSING";
+  if (newest.decision === "VERIFIED") return "VERIFIED";
+  if (newest.decision === "NEEDS_FIX") return "NEEDS_FIX";
+  return familyHoldsIt ? "SAVED" : "SENT";
+}
+
+export async function loadDocumentsPage(
+  db: Database,
+  files: Files,
+  family: { userId: string },
+  applicationId: string,
+): Promise<DocumentsPage> {
+  const application = await mine(db, applicationId, family.userId);
+  const [requirements, uploads] = await Promise.all([
+    listRequirements(db, application.id),
+    listUploads(db, application.id),
+  ]);
+  const grouped = byType(uploads);
+  const familyHoldsIt = application.stage === "DOCUMENTS_DUE";
+
+  return {
+    applicationId: application.id,
+    childName: application.childName,
+    registrationNumber: application.registrationNumber,
+    schoolKey: schoolKeyOf(application),
+    stage: familyStage(application.stage),
+    interviewMode: application.interviewMode,
+    documents: await Promise.all(
+      requirements.map(async ({ type, required }) => {
+        const list = grouped.get(type) ?? [];
+        const newest = list.at(-1);
+        return {
+          type,
+          required,
+          state: documentState(newest, familyHoldsIt),
+          file: newest ? DocumentFile.parse(newest) : null,
+          url: newest ? await files.signDownload(newest) : null,
+          sentAt: newest?.sentAt.toISOString() ?? null,
+          reason: newest?.decision === "NEEDS_FIX" ? newest.reason : null,
+          attempt: list.length,
+          previous: earlier(list),
+        };
+      }),
+    ),
+  };
+}
+
+/**
+ * Which types the family may upload right now. After a fix request only the
+ * documents the committee reopened are accepted, so an untouched one cannot be
+ * replaced behind the committee's back.
+ */
+async function openTypes(db: Database, applicationId: string) {
+  const [requirements, uploads] = await Promise.all([
+    listRequirements(db, applicationId),
+    listUploads(db, applicationId),
+  ]);
+  const grouped = byType(uploads);
+  const needFix = requirements.filter(
+    ({ type }) => grouped.get(type)?.at(-1)?.decision === "NEEDS_FIX",
+  );
+  const open = needFix.length > 0 ? needFix : requirements;
+  return new Set(open.map(({ type }) => type));
+}
+
+export async function beginDocumentUpload(
+  db: Database,
+  files: Files,
+  family: { userId: string },
+  input: BeginDocumentUploadInput,
+): Promise<SignedUpload> {
+  const application = await mine(db, input.applicationId, family.userId);
+  if (application.stage !== "DOCUMENTS_DUE") {
+    throw new AlreadyHandledError("This application is not waiting for documents.");
+  }
+  if (!(await openTypes(db, application.id)).has(input.type)) {
+    throw new ForbiddenError("This document is not open for upload.");
+  }
+  const problem = documentProblem(input);
+  if (problem) throw new ForbiddenError(`A document is refused for its ${problem.toLowerCase()}.`);
+
+  return files.beginUpload({
+    prefix: KEY_PREFIXES.APPLICATION_DOCUMENT,
+    applicationId: application.id,
+    userId: family.userId,
+    contentType: input.contentType,
+    byteSize: input.byteSize,
+    sha256: input.sha256,
+  });
+}
+
+/**
+ * Saves one upload. It moves no stage: a family can stop halfway and come back,
+ * and only `submitDocuments` hands the application over.
+ */
+export async function saveDocument(
+  db: Database,
+  files: Files,
+  family: { userId: string },
+  input: SaveDocumentInput,
+) {
+  const application = await mine(db, input.applicationId, family.userId);
+  if (application.stage !== "DOCUMENTS_DUE") {
+    throw new AlreadyHandledError("This application is not waiting for documents.");
+  }
+  if (!(await openTypes(db, application.id)).has(input.type)) {
+    throw new ForbiddenError("This document is not open for upload.");
+  }
+
+  await db.transaction(async (tx) => {
+    const file = await files.completeUpload(tx, {
+      token: input.token,
+      applicationId: application.id,
+      userId: family.userId,
+    });
+    await insertDocument(tx, {
+      applicationId: application.id,
+      stage: STAGE,
+      type: input.type,
+      fileId: file.id,
+      createdByUserId: family.userId,
+    });
+  });
+}
+
+export async function chooseInterviewMode(
+  db: Database,
+  family: { userId: string },
+  input: ChooseInterviewModeInput,
+  meta: RequestMeta,
+  outbox: OutboxSettings,
+) {
+  await runCommand(
+    db,
+    {
+      applicationId: input.applicationId,
+      actor: { type: "FAMILY", userId: family.userId },
+      expectedSeq: null,
+      idempotencyKey: input.idempotencyKey,
+      meta,
+    },
+    "CHANGE_INTERVIEW_MODE",
+    outbox,
+    {
+      isRetry: async (event) => event.command === "CHANGE_INTERVIEW_MODE",
+      write: async () =>
+        COMMAND_PAYLOADS.CHANGE_INTERVIEW_MODE.parse({ payloadVersion: 1, mode: input.mode }),
+    },
+  );
+}
+
+export async function submitDocuments(
+  db: Database,
+  family: { userId: string },
+  input: SubmitDocumentsInput,
+  meta: RequestMeta,
+  outbox: OutboxSettings,
+) {
+  const application = await mine(db, input.applicationId, family.userId);
+  const [requirements, uploads] = await Promise.all([
+    listRequirements(db, application.id),
+    listUploads(db, application.id),
+  ]);
+  const grouped = byType(uploads);
+  const missing: DocumentType[] = [];
+  for (const { type, required } of requirements) {
+    const newest = grouped.get(type)?.at(-1);
+    const open = newest === undefined ? required : newest.decision === "NEEDS_FIX";
+    if (open) missing.push(type);
+  }
+  const modeMissing = application.interviewMode === null;
+  if (missing.length > 0 || modeMissing) {
+    throw new DocumentsIncompleteError({ missing, modeMissing });
+  }
+
+  await runCommand(
+    db,
+    {
+      applicationId: input.applicationId,
+      actor: { type: "FAMILY", userId: family.userId },
+      expectedSeq: null,
+      idempotencyKey: input.idempotencyKey,
+      meta,
+    },
+    "SUBMIT_DOCUMENTS",
+    outbox,
+    {
+      isRetry: async (event) => event.command === "SUBMIT_DOCUMENTS",
+      write: async () => COMMAND_PAYLOADS.SUBMIT_DOCUMENTS.parse({ payloadVersion: 1 }),
+    },
+  );
+}
+
+export async function listDocumentQueue(
+  db: Database,
+  staff: StaffContext,
+  input: ListWaitingDocumentsInput,
+): Promise<WaitingApplicationPage> {
+  const { rows, total, carried } = await listWaitingApplications(db, staff.schoolKeys, input.page);
+  return {
+    rows: rows.map((row) => ({
+      applicationId: row.applicationId,
+      childName: row.childName,
+      registrationNumber: row.registrationNumber,
+      schoolKey: schoolKeyOf(row),
+      stage: deskStage(row.stage),
+      waitingSince: row.waitingSince.toISOString(),
+      documentCount: row.documentCount,
+      pastCycle: row.pastCycle,
+    })),
+    total,
+    carried,
+    page: input.page,
+    pageSize: DOCUMENT_QUEUE_PAGE_SIZE,
+  };
+}
+
+export async function openApplicationDocuments(
+  db: Database,
+  files: Files,
+  staff: StaffContext,
+  applicationId: string,
+  meta: RequestMeta,
+): Promise<ApplicationToReview> {
+  const found = await db.transaction(async (tx) => {
+    const application = await findApplicationForStaff(tx, applicationId, staff.schoolKeys);
+    if (!application) throw new NotFoundError("No such application.");
+    const [requirements, uploads] = await Promise.all([
+      listRequirements(tx, application.id),
+      listUploads(tx, application.id),
+    ]);
+    await appendAuditLog(tx, {
+      actorType: "STAFF",
+      actorId: staff.id,
+      action: "file.viewed",
+      entityType: "application",
+      entityId: application.id,
+      metadata: { documents: uploads.length },
+      ...meta,
+    });
+    return { application, requirements, uploads };
+  });
+
+  const { application, requirements, uploads } = found;
+  const grouped = byType(uploads);
+  const documents: DocumentToReview[] = [];
+  for (const { type, required } of requirements) {
+    const list = grouped.get(type) ?? [];
+    const newest = list.at(-1);
+    if (!newest) continue;
+    documents.push({
+      documentId: newest.id,
+      type,
+      required,
+      file: DocumentFile.parse(newest),
+      url: await files.signDownload(newest),
+      sentAt: newest.sentAt.toISOString(),
+      attempt: list.length,
+      previous: earlier(list),
+      decision: newest.decision,
+      reason: newest.reason,
+    });
+  }
+
+  return {
+    applicationId: application.id,
+    childName: application.childName,
+    guardianName: application.guardianName,
+    registrationNumber: application.registrationNumber,
+    schoolKey: schoolKeyOf(application),
+    stage: deskStage(application.stage),
+    interviewMode: application.interviewMode,
+    documents,
+    urlExpiresInSeconds: files.downloadUrlSeconds,
+    canDecide: staff.role !== "PRINCIPAL",
+  };
+}
+
+/**
+ * The whole sitting in one call. Any fix sends the application back together,
+ * so a family is asked once rather than after each document, and all-verified
+ * moves it to screening.
+ */
+export async function sendDocumentResult(
+  db: Database,
+  staff: StaffContext,
+  input: SendDocumentResultInput,
+  meta: RequestMeta,
+  outbox: OutboxSettings,
+) {
+  const application = await findApplicationForStaff(db, input.applicationId, staff.schoolKeys);
+  if (!application) throw new NotFoundError("No such application.");
+
+  const fixes = input.marks.filter((mark) => mark.decision === "NEEDS_FIX");
+  const command = fixes.length > 0 ? "REQUEST_DOCUMENT_FIX" : "VERIFY_DOCUMENTS";
+  const payload =
+    command === "REQUEST_DOCUMENT_FIX"
+      ? COMMAND_PAYLOADS.REQUEST_DOCUMENT_FIX.parse({
+          payloadVersion: 1,
+          reason: fixReason(fixes),
+        })
+      : COMMAND_PAYLOADS.VERIFY_DOCUMENTS.parse({ payloadVersion: 1 });
+
+  await asAlreadyHandled(async () => {
+    await runCommand(
+      db,
+      {
+        applicationId: application.id,
+        actor: { type: "STAFF", staff },
+        expectedSeq: null,
+        idempotencyKey: input.idempotencyKey,
+        meta,
+      },
+      command,
+      outbox,
+      {
+        isRetry: async (event) => event.command === command,
+        write: async (tx) => {
+          const ids = input.marks.map((mark) => mark.documentId);
+          const locked = await lockDocumentsForReview(tx, application.id, ids);
+          if (locked.length !== ids.length) {
+            throw new NotFoundError("One of these documents is not on this application.");
+          }
+          if (locked.some((row) => row.decided)) {
+            throw new AlreadyHandledError("One of these documents was already decided.");
+          }
+          // Only the newest upload of a type is reviewable. Marking an older
+          // one would decide a file the family has already replaced.
+          const uploads = await listUploads(tx, application.id);
+          const newestIds = new Set([...byType(uploads).values()].map((list) => list.at(-1)!.id));
+          if (ids.some((id) => !newestIds.has(id))) {
+            throw new AlreadyHandledError("A newer upload replaced one of these documents.");
+          }
+          for (const mark of input.marks) {
+            await insertDocumentReview(tx, {
+              documentId: mark.documentId,
+              decision: mark.decision,
+              reason: mark.decision === "NEEDS_FIX" ? (mark.reason ?? null) : null,
+              reviewedByStaffId: staff.id,
+            });
+          }
+          return payload;
+        },
+      },
+    );
+  });
+}
+
+/** One sentence for the family, naming every document that goes back. */
+function fixReason(fixes: readonly { reason?: string | undefined }[]) {
+  return fixes
+    .map((fix) => fix.reason?.trim())
+    .filter((reason): reason is string => Boolean(reason))
+    .join("\n\n");
+}
+
+export async function screenApplication(
+  db: Database,
+  staff: StaffContext,
+  input: ScreenApplicationInput,
+  meta: RequestMeta,
+  outbox: OutboxSettings,
+) {
+  const application = await findApplicationForStaff(db, input.applicationId, staff.schoolKeys);
+  if (!application) throw new NotFoundError("No such application.");
+
+  const command = input.decision === "ADVANCE" ? "ADVANCE_TO_INTERVIEW" : "STOP_AT_SCREENING";
+  const payload =
+    command === "STOP_AT_SCREENING"
+      ? COMMAND_PAYLOADS.STOP_AT_SCREENING.parse({ payloadVersion: 1, reason: input.reason })
+      : COMMAND_PAYLOADS.ADVANCE_TO_INTERVIEW.parse({ payloadVersion: 1 });
+
+  await asAlreadyHandled(async () => {
+    await runCommand(
+      db,
+      {
+        applicationId: application.id,
+        actor: { type: "STAFF", staff },
+        expectedSeq: null,
+        idempotencyKey: input.idempotencyKey,
+        meta,
+      },
+      command,
+      outbox,
+      { isRetry: async (event) => event.command === command, write: async () => payload },
+    );
+  });
+}
+
+export function documentProblem(file: { contentType: string; byteSize: number }) {
+  if (!(DOCUMENT_CONTENT_TYPES as readonly string[]).includes(file.contentType)) {
+    return "TYPE" as const;
+  }
+  if (file.byteSize <= 0 || file.byteSize > DOCUMENT_MAX_BYTES) return "SIZE" as const;
+  return null;
+}
+
+/** A stage that moved under the desk reads as someone else having handled it. */
+async function asAlreadyHandled(run: () => Promise<void>) {
+  try {
+    await run();
+  } catch (error) {
+    if (error instanceof IllegalTransitionError) {
+      throw new AlreadyHandledError("This application was already handled.");
+    }
+    throw error;
+  }
+}
+
+async function mine(db: Database, applicationId: string, userId: string) {
+  const found = await loadApplicationForFamily(db, applicationId, userId);
+  if (!found) throw new NotFoundError("No such application.");
+  return found;
+}
+
+function deskStage(stage: string) {
+  if (stage !== "DOCUMENTS_REVIEW" && stage !== "SCREENING") {
+    throw new AlreadyHandledError("This application is not waiting for the committee.");
+  }
+  return stage;
+}
+
+function schoolKeyOf({ schoolKey }: { schoolKey: string }) {
+  if (!isSchoolKey(schoolKey)) throw new Error(`Unknown school ${schoolKey}.`);
+  return schoolKey;
+}

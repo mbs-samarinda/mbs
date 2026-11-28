@@ -23,6 +23,7 @@ import {
   InboxIcon,
   LogOutIcon,
   MenuIcon,
+  FileTextIcon,
   UserCogIcon,
   UsersIcon,
   WalletIcon,
@@ -32,7 +33,12 @@ import { useState } from "react";
 import { APP_NAME } from "../app-name.ts";
 import { EXACT_MATCH, schoolMarkClass, schoolShortName, Tile } from "../committee-ui.tsx";
 import { formatCount } from "../format.ts";
-import { dashboardQuery, visitorQuery, waitingProofsQuery } from "../staff.ts";
+import {
+  dashboardQuery,
+  visitorQuery,
+  waitingDocumentsQuery,
+  waitingProofsQuery,
+} from "../staff.ts";
 
 export const Route = createFileRoute("/_app")({
   beforeLoad: async ({ context, location }) => {
@@ -188,6 +194,10 @@ function Nav({
     ...waitingProofsQuery,
     select: (data) => data.pages[0]?.total,
   });
+  const waitingDocuments = useInfiniteQuery({
+    ...waitingDocumentsQuery,
+    select: (data) => data.pages[0]?.total,
+  });
   const onList = pathname === "/pendaftar";
   const { tampil, sekolah }: { tampil?: unknown; sekolah?: unknown } = search;
   const ordered = SCHOOL_KEYS.filter((key) => schools.includes(key));
@@ -227,6 +237,16 @@ function Nav({
           <InboxIcon aria-hidden className="size-4 shrink-0" />
           <span className="flex-1">Perlu dicek</span>
           {count(dashboard.data?.needsCommittee)}
+        </Link>
+        <Link
+          to="/dokumen"
+          className={NAV_ITEM}
+          aria-current={current(pathname === "/dokumen")}
+          onClick={onNavigate}
+        >
+          <FileTextIcon aria-hidden className="size-4 shrink-0" />
+          <span className="flex-1">Dokumen</span>
+          {count(waitingDocuments.data)}
         </Link>
         <Link
           to="/pembayaran"

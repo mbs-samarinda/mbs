@@ -120,6 +120,7 @@ export function applicationOf(changes: Partial<FamilyApplication> = {}): FamilyA
     childName: "Aisyah Putri",
     stage: "PAYMENT_DUE",
     registrationFee: 250_000,
+    interviewMode: null,
     documents: [],
     resultPublishAt: "2099-05-01T00:00:00.000Z",
     events: [{ command: "SUBMIT", at: "2026-12-02T11:42:00.000Z", actor: "FAMILY", reason: null }],

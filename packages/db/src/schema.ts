@@ -4,6 +4,7 @@ import {
   APPLICATION_COMMANDS,
   APPLICATION_STAGES,
   CYCLE_STATUSES,
+  DOCUMENT_DECISIONS,
   DOCUMENT_STAGES,
   DOCUMENT_TYPES,
   INTERVIEW_MODES,
@@ -464,6 +465,61 @@ export const paymentReviews = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   () => [check("payment_reviews_reason_kept", sql`(reason is not null) = (decision = 'REJECTED')`)],
+);
+
+export const documentDecision = pgEnum("document_decision", DOCUMENT_DECISIONS);
+
+/**
+ * One upload of one document. Append-only, like payments: a re-upload is a new
+ * row, so the fix request on the earlier one keeps pointing at the file it was
+ * written about. The current document of a type is the newest row.
+ */
+export const applicationDocuments = pgTable(
+  "application_documents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    applicationId: uuid("application_id")
+      .notNull()
+      .references(() => applications.id),
+    stage: documentStage("stage").notNull(),
+    type: documentType("document_type").notNull(),
+    fileId: uuid("file_id")
+      .notNull()
+      .unique()
+      .references(() => files.id),
+    createdByUserId: text("created_by_user_id")
+      .notNull()
+      .references(() => user.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("application_documents_current").on(
+      table.applicationId,
+      table.stage,
+      table.type,
+      table.createdAt,
+    ),
+  ],
+);
+
+export const documentReviews = pgTable(
+  "document_reviews",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    documentId: uuid("document_id")
+      .notNull()
+      .unique()
+      .references(() => applicationDocuments.id),
+    decision: documentDecision("decision").notNull(),
+    reason: text("reason"),
+    reviewedByStaffId: uuid("reviewed_by_staff_id")
+      .notNull()
+      .references(() => staffUsers.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  () => [
+    check("document_reviews_reason_kept", sql`(reason is not null) = (decision = 'NEEDS_FIX')`),
+  ],
 );
 
 export const notificationChannel = pgEnum("notification_channel", NOTIFICATION_CHANNELS);

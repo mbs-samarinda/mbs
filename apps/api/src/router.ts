@@ -19,6 +19,17 @@ import {
   submitApplicationProcedure,
 } from "./modules/application/procedures.ts";
 import {
+  beginDocumentUploadProcedure,
+  chooseInterviewModeProcedure,
+  getDocumentsPageProcedure,
+  listWaitingDocumentsProcedure,
+  openApplicationDocumentsProcedure,
+  saveDocumentProcedure,
+  screenApplicationProcedure,
+  sendDocumentResultProcedure,
+  submitDocumentsProcedure,
+} from "./modules/document/procedures.ts";
+import {
   beginProofUploadProcedure,
   decideProofProcedure,
   getPaymentPageProcedure,
@@ -52,6 +63,13 @@ export const router = {
       beginUpload: beginProofUploadProcedure,
       sendProof: sendProofProcedure,
     },
+    documents: {
+      get: getDocumentsPageProcedure,
+      beginUpload: beginDocumentUploadProcedure,
+      save: saveDocumentProcedure,
+      chooseInterviewMode: chooseInterviewModeProcedure,
+      submit: submitDocumentsProcedure,
+    },
   },
   staff: {
     me: {
@@ -70,6 +88,12 @@ export const router = {
       listWaiting: listWaitingProofsProcedure,
       open: openProofProcedure,
       decide: decideProofProcedure,
+    },
+    documents: {
+      listWaiting: listWaitingDocumentsProcedure,
+      open: openApplicationDocumentsProcedure,
+      sendResult: sendDocumentResultProcedure,
+      screen: screenApplicationProcedure,
     },
   },
   admin: {

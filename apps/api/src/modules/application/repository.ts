@@ -346,6 +346,7 @@ function applicationsForUser(db: Database, userId: string) {
       schoolKey: schema.schools.key,
       stage: applications.stage,
       registrationFee: applications.registrationFee,
+      interviewMode: applications.interviewMode,
       childName: newestChildName,
     })
     .from(applications)

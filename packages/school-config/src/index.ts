@@ -190,6 +190,25 @@ export const PROOF_CONTENT_TYPES = [
 
 export const PROOF_MAX_BYTES = 10 * 1024 * 1024;
 
+export const DOCUMENT_DECISIONS = ["VERIFIED", "NEEDS_FIX"] as const;
+
+/** Same list as a receipt: a family photographs a document with the same phone. */
+export const DOCUMENT_CONTENT_TYPES = PROOF_CONTENT_TYPES;
+
+/**
+ * Larger than a receipt. A document can be a multi-page scan, and shrinking in
+ * the browser only works on images, so a PDF arrives at its full size.
+ */
+export const DOCUMENT_MAX_BYTES = 20 * 1024 * 1024;
+
+/** The document's own name, for a heading or a label. Prose uses its own words. */
+export const DOCUMENT_LABELS: Record<(typeof DOCUMENT_TYPES)[number], string> = {
+  KARTU_KELUARGA: "Kartu Keluarga",
+  AKTA_KELAHIRAN: "Akta kelahiran",
+  KARTU_IDENTITAS_ANAK: "Kartu Identitas Anak",
+  IJAZAH: "Ijazah",
+};
+
 export const NOTIFICATION_CHANNELS = ["EMAIL"] as const;
 export const NOTIFICATION_STATUSES = ["PENDING", "SENDING", "SENT", "FAILED"] as const;
 export const NOTIFICATION_ATTEMPT_OUTCOMES = ["SENT", "FAILED", "DELIVERY_UNKNOWN"] as const;

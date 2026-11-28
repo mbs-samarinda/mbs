@@ -1,4 +1,4 @@
-import type { SetupGap } from "@mbs/api-contract";
+import type { DocumentType, SetupGap } from "@mbs/api-contract";
 
 /**
  * Transport-independent domain errors. Services throw these; the oRPC boundary
@@ -46,6 +46,7 @@ export class ConflictError extends Error {
     | "EMAIL_TAKEN"
     | "LAST_ADMINISTRATOR"
     | "UPLOAD_INCOMPLETE"
+    | "INCOMPLETE"
     | "ALREADY_HANDLED" = "CONFLICT";
   /** What the screen needs to explain the refusal, in the shape the contract declares. */
   readonly data: unknown = undefined;
@@ -124,4 +125,14 @@ export function isUniqueViolation(error: unknown) {
     if ("code" in current && current.code === "23505") return true;
   }
   return false;
+}
+
+export class DocumentsIncompleteError extends ConflictError {
+  override readonly code = "INCOMPLETE";
+  override readonly data: { missing: DocumentType[]; modeMissing: boolean };
+
+  constructor(data: { missing: DocumentType[]; modeMissing: boolean }) {
+    super("Some required documents are still missing.");
+    this.data = data;
+  }
 }

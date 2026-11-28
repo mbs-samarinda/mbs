@@ -115,3 +115,22 @@ export const proofQuery = (paymentId: string) =>
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
+
+export const waitingDocumentsQuery = infiniteQueryOptions({
+  queryKey: ["documents", "waiting"],
+  queryFn: ({ pageParam }) => api.staff.documents.listWaiting({ page: pageParam }),
+  initialPageParam: 1,
+  getNextPageParam: (last) => (last.page * last.pageSize < last.total ? last.page + 1 : undefined),
+});
+
+export const applicationDocumentsQuery = (applicationId: string) =>
+  queryOptions({
+    queryKey: ["documents", "review", applicationId],
+    queryFn: () => api.staff.documents.open({ applicationId }),
+    // A minute before the signed URLs die, so the next ask beats the 403.
+    staleTime: ({ state }) =>
+      state.data ? Math.max(0, state.data.urlExpiresInSeconds - 60) * 1000 : 0,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
