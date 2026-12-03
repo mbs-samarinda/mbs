@@ -15,6 +15,7 @@ import { Route as AppIndexRouteImport } from "./routes/_app.index.tsx";
 import { Route as AppDokumenRouteImport } from "./routes/_app.dokumen.tsx";
 import { Route as AppPembayaranRouteImport } from "./routes/_app.pembayaran.tsx";
 import { Route as AppPengaturanRouteImport } from "./routes/_app.pengaturan.tsx";
+import { Route as AppWawancaraRouteImport } from "./routes/_app.wawancara.tsx";
 import { Route as AppPendaftarIndexRouteImport } from "./routes/_app.pendaftar.index.tsx";
 import { Route as AppPendaftarApplicationIdRouteImport } from "./routes/_app.pendaftar.$applicationId.tsx";
 import { Route as AppPengaturanPeriodeRouteImport } from "./routes/_app.pengaturan.periode.tsx";
@@ -49,6 +50,11 @@ const AppPengaturanRoute = AppPengaturanRouteImport.update({
   path: "/pengaturan",
   getParentRoute: () => AppRoute,
 } as any);
+const AppWawancaraRoute = AppWawancaraRouteImport.update({
+  id: "/wawancara",
+  path: "/wawancara",
+  getParentRoute: () => AppRoute,
+} as any);
 const AppPendaftarIndexRoute = AppPendaftarIndexRouteImport.update({
   id: "/pendaftar/",
   path: "/pendaftar/",
@@ -77,6 +83,7 @@ export interface FileRoutesByFullPath {
   "/dokumen": typeof AppDokumenRoute;
   "/pembayaran": typeof AppPembayaranRoute;
   "/pengaturan": typeof AppPengaturanRouteWithChildren;
+  "/wawancara": typeof AppWawancaraRoute;
   "/pendaftar/$applicationId": typeof AppPendaftarApplicationIdRoute;
   "/pengaturan/periode": typeof AppPengaturanPeriodeRoute;
   "/pengaturan/staf": typeof AppPengaturanStafRoute;
@@ -87,6 +94,7 @@ export interface FileRoutesByTo {
   "/dokumen": typeof AppDokumenRoute;
   "/pembayaran": typeof AppPembayaranRoute;
   "/pengaturan": typeof AppPengaturanRouteWithChildren;
+  "/wawancara": typeof AppWawancaraRoute;
   "/": typeof AppIndexRoute;
   "/pendaftar/$applicationId": typeof AppPendaftarApplicationIdRoute;
   "/pengaturan/periode": typeof AppPengaturanPeriodeRoute;
@@ -100,6 +108,7 @@ export interface FileRoutesById {
   "/_app/dokumen": typeof AppDokumenRoute;
   "/_app/pembayaran": typeof AppPembayaranRoute;
   "/_app/pengaturan": typeof AppPengaturanRouteWithChildren;
+  "/_app/wawancara": typeof AppWawancaraRoute;
   "/_app/": typeof AppIndexRoute;
   "/_app/pendaftar/$applicationId": typeof AppPendaftarApplicationIdRoute;
   "/_app/pengaturan/periode": typeof AppPengaturanPeriodeRoute;
@@ -114,6 +123,7 @@ export interface FileRouteTypes {
     | "/dokumen"
     | "/pembayaran"
     | "/pengaturan"
+    | "/wawancara"
     | "/pendaftar/$applicationId"
     | "/pengaturan/periode"
     | "/pengaturan/staf"
@@ -124,6 +134,7 @@ export interface FileRouteTypes {
     | "/dokumen"
     | "/pembayaran"
     | "/pengaturan"
+    | "/wawancara"
     | "/"
     | "/pendaftar/$applicationId"
     | "/pengaturan/periode"
@@ -136,6 +147,7 @@ export interface FileRouteTypes {
     | "/_app/dokumen"
     | "/_app/pembayaran"
     | "/_app/pengaturan"
+    | "/_app/wawancara"
     | "/_app/"
     | "/_app/pendaftar/$applicationId"
     | "/_app/pengaturan/periode"
@@ -192,6 +204,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof AppPengaturanRouteImport;
       parentRoute: typeof AppRoute;
     };
+    "/_app/wawancara": {
+      id: "/_app/wawancara";
+      path: "/wawancara";
+      fullPath: "/wawancara";
+      preLoaderRoute: typeof AppWawancaraRouteImport;
+      parentRoute: typeof AppRoute;
+    };
     "/_app/pendaftar/": {
       id: "/_app/pendaftar/";
       path: "/pendaftar";
@@ -241,6 +260,7 @@ interface AppRouteChildren {
   AppDokumenRoute: typeof AppDokumenRoute;
   AppPembayaranRoute: typeof AppPembayaranRoute;
   AppPengaturanRoute: typeof AppPengaturanRouteWithChildren;
+  AppWawancaraRoute: typeof AppWawancaraRoute;
   AppIndexRoute: typeof AppIndexRoute;
   AppPendaftarApplicationIdRoute: typeof AppPendaftarApplicationIdRoute;
   AppPendaftarIndexRoute: typeof AppPendaftarIndexRoute;
@@ -250,6 +270,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppDokumenRoute: AppDokumenRoute,
   AppPembayaranRoute: AppPembayaranRoute,
   AppPengaturanRoute: AppPengaturanRouteWithChildren,
+  AppWawancaraRoute: AppWawancaraRoute,
   AppIndexRoute: AppIndexRoute,
   AppPendaftarApplicationIdRoute: AppPendaftarApplicationIdRoute,
   AppPendaftarIndexRoute: AppPendaftarIndexRoute,

@@ -24,6 +24,7 @@ import {
   LogOutIcon,
   MenuIcon,
   FileTextIcon,
+  MessagesSquareIcon,
   UserCogIcon,
   UsersIcon,
   WalletIcon,
@@ -35,6 +36,7 @@ import { EXACT_MATCH, schoolMarkClass, schoolShortName, Tile } from "../committe
 import { formatCount } from "../format.ts";
 import {
   dashboardQuery,
+  interviewDeskQuery,
   visitorQuery,
   waitingDocumentsQuery,
   waitingProofsQuery,
@@ -198,6 +200,10 @@ function Nav({
     ...waitingDocumentsQuery,
     select: (data) => data.pages[0]?.total,
   });
+  const waitingInterviews = useInfiniteQuery({
+    ...interviewDeskQuery("WAITING"),
+    select: (data) => data.pages[0]?.counts.waiting,
+  });
   const onList = pathname === "/pendaftar";
   const { tampil, sekolah }: { tampil?: unknown; sekolah?: unknown } = search;
   const ordered = SCHOOL_KEYS.filter((key) => schools.includes(key));
@@ -257,6 +263,16 @@ function Nav({
           <WalletIcon aria-hidden className="size-4 shrink-0" />
           <span className="flex-1">Pembayaran</span>
           {count(waiting.data)}
+        </Link>
+        <Link
+          to="/wawancara"
+          className={NAV_ITEM}
+          aria-current={current(pathname === "/wawancara")}
+          onClick={onNavigate}
+        >
+          <MessagesSquareIcon aria-hidden className="size-4 shrink-0" />
+          <span className="flex-1">Wawancara</span>
+          {count(waitingInterviews.data)}
         </Link>
       </div>
       {ordered.length > 0 && (
