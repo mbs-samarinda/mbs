@@ -85,7 +85,7 @@ export const STAGE_COPY: Record<FamilyStage, StageCopy> = {
     turn: "FAMILY",
     title: "Wawancara sudah dijadwalkan",
     at: "INTERVIEW",
-    next: () => "Waktu dan tempatnya akan muncul di halaman ini.",
+    next: () => "Catat waktunya. Kalau kamu berhalangan, hubungi panitia sebelum harinya.",
   },
   INTERVIEWED: {
     turn: "COMMITTEE",
