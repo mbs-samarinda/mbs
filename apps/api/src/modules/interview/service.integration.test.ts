@@ -339,6 +339,21 @@ describe("scheduling", () => {
     expect(emails?.n).toBe(100);
   }, 120_000);
 
+  it("books a child once when two staff schedule it at the same moment", async () => {
+    const id = await readyForInterview();
+
+    const results = await Promise.all([schedule([id]), schedule([id], { time: "10:00" })]);
+
+    expect(results).toEqual(
+      expect.arrayContaining([
+        { saved: true, scheduled: 1, skipped: 0 },
+        { saved: true, scheduled: 0, skipped: 1 },
+      ]),
+    );
+    expect(await interviewsOf(id)).toHaveLength(1);
+    expect(await emailsOf(id, "interview-scheduled")).toHaveLength(1);
+  });
+
   it("refuses an interviewer who shares no school with the caller", async () => {
     const id = await readyForInterview();
     await expect(
@@ -432,6 +447,34 @@ describe("rescheduling", () => {
         OUTBOX,
       ),
     ).rejects.toBeInstanceOf(AlreadyHandledError);
+  });
+  it("lets only one of two reschedules of the same time through", async () => {
+    const id = await readyForInterview();
+    await schedule([id]);
+    const [old] = await interviewsOf(id);
+    const move = (time: string) =>
+      interview.rescheduleInterview(
+        db,
+        staff,
+        {
+          interviewId: old!.id,
+          date: day(2),
+          time,
+          interviewerStaffId: interviewer.id,
+          place: "Aula",
+          confirmClashes: true,
+        },
+        {},
+        OUTBOX,
+      );
+
+    const results = await Promise.allSettled([move("09:00"), move("11:00")]);
+
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.find((result) => result.status === "rejected")).toMatchObject({
+      reason: expect.any(AlreadyHandledError),
+    });
+    expect(await interviewsOf(id)).toHaveLength(2);
   });
 });
 
