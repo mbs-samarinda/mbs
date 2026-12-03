@@ -381,9 +381,12 @@ function DayList({
       <h2 className="sticky top-0 z-10 border-b border-border bg-muted px-4 py-2 text-sm font-semibold">
         {dayHeading(dayRows[0]!.interview!.startsAt)}
         {!(more && index === days.length - 1) && (
-          <span className="ml-2 font-normal text-muted-foreground tabular-nums">
-            {formatCount(dayRows.length)} wawancara
-          </span>
+          <>
+            {" "}
+            <span className="ml-1 font-normal text-muted-foreground tabular-nums">
+              {formatCount(dayRows.length)} wawancara
+            </span>
+          </>
         )}
       </h2>
       <ul className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
@@ -727,6 +730,19 @@ const shortDay = new Intl.DateTimeFormat("id-ID", {
   month: "long",
 });
 
+const clashKey = (clash: Clash) => `${Date.parse(clash.at)}/${Date.parse(clash.with.startsAt)}`;
+
+/** Two new slots can hit the same booked time, so it is listed once. "Baru" only helps beside clashes already shown. */
+function refusedLines(refused: { clash: Clash; fresh: boolean }[]) {
+  const lines = new Map<string, boolean>();
+  for (const { clash, fresh } of refused) {
+    const line = clashLine(clash.with);
+    lines.set(line, (lines.get(line) ?? true) && fresh);
+  }
+  const anySeen = [...lines.values()].some((fresh) => !fresh);
+  return [...lines].map(([line, fresh]) => ({ line, fresh: anySeen && fresh }));
+}
+
 function clashLine(slot: BusySlot) {
   return `${shortDay.format(new Date(slot.startsAt))} ${timeOf(slot.startsAt)} dengan ${slot.childName ?? "pendaftar sekolah lain"}`;
 }
@@ -761,7 +777,7 @@ function ScheduleForm({
   const [errors, setErrors] = useState<
     Partial<Record<"when" | "interviewer" | "place" | "link" | "form", string | undefined>>
   >({});
-  const [serverClashes, setServerClashes] = useState<Clash[] | null>(null);
+  const [refused, setRefused] = useState<{ clash: Clash; fresh: boolean }[] | null>(null);
 
   const list = (interviewers.data ?? []).filter((each) =>
     targets.every((target) => each.schoolKeys.includes(target.schoolKey)),
@@ -791,7 +807,7 @@ function ScheduleForm({
           (slot) => !(slot.applicationId && ids.has(slot.applicationId)) && near(at, slot.startsAt),
         );
   const shownClashes =
-    serverClashes ??
+    refused?.map(({ clash }) => clash) ??
     slots.flatMap(({ at }) =>
       at === null ? [] : clashesOf(at).map((slot) => ({ at, with: slot })),
     );
@@ -819,9 +835,10 @@ function ScheduleForm({
             ...common,
           });
     },
-    onSuccess: async (result) => {
+    onSuccess: async (result, seen) => {
       if (!result.saved) {
-        setServerClashes(result.clashes);
+        const shown = new Set(seen.map(clashKey));
+        setRefused(result.clashes.map((clash) => ({ clash, fresh: !shown.has(clashKey(clash)) })));
         return;
       }
       await invalidate();
@@ -915,7 +932,7 @@ function ScheduleForm({
           onChange={(value) => {
             setWhen(value);
             setErrors((old) => ({ ...old, when: undefined }));
-            setServerClashes(null);
+            setRefused(null);
           }}
         />
         <Field
@@ -932,7 +949,7 @@ function ScheduleForm({
             onChange={(event) => {
               setChosen(event.target.value);
               setErrors((old) => ({ ...old, interviewer: undefined }));
-              setServerClashes(null);
+              setRefused(null);
             }}
           >
             {list.map((each) => (
@@ -949,7 +966,7 @@ function ScheduleForm({
               value={String(gap)}
               onChange={(event) => {
                 setGap(Number(event.target.value));
-                setServerClashes(null);
+                setRefused(null);
               }}
             >
               {GAPS.map((minutes) => (
@@ -962,15 +979,30 @@ function ScheduleForm({
         )}
       </div>
 
-      {firstClash && (
+      {refused ? (
         <Warning>
-          <p className="font-medium">{interviewerName} sudah ada jadwal di jam itu</p>
-          <p className="wrap-anywhere">
-            {clashLine(firstClash)}
-            {shownClashes.length > 1 && `, dan ${formatCount(shownClashes.length - 1)} lagi`}. Ganti
-            jam atau pewawancara, atau tetap simpan kalau memang disengaja.
-          </p>
+          <p className="font-medium">Jadwal belum tersimpan karena ada bentrok baru</p>
+          <ul className="grid gap-0.5">
+            {refusedLines(refused).map(({ line, fresh }) => (
+              <li key={line} className="wrap-anywhere">
+                {line}
+                {fresh && " (baru)"}
+              </li>
+            ))}
+          </ul>
+          <p>Ganti jam atau pewawancara, atau tetap simpan kalau memang disengaja.</p>
         </Warning>
+      ) : (
+        firstClash && (
+          <Warning>
+            <p className="font-medium">{interviewerName} sudah ada jadwal di jam itu</p>
+            <p className="wrap-anywhere">
+              {clashLine(firstClash)}
+              {shownClashes.length > 1 && `, dan ${formatCount(shownClashes.length - 1)} lagi`}.
+              Ganti jam atau pewawancara, atau tetap simpan kalau memang disengaja.
+            </p>
+          </Warning>
+        )
       )}
 
       {offline.length > 0 && (

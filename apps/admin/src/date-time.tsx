@@ -51,7 +51,6 @@ export function DateTime({
               weekStartsOn={1}
               {...(earliest ? { disabled: { before: earliest } } : {})}
               formatters={CALENDAR_WORDS}
-              labels={CALENDAR_LABELS}
               onSelect={(day) => {
                 if (!day) return;
                 onChange({
@@ -94,15 +93,7 @@ const dayFormat = new Intl.DateTimeFormat("id-ID", {
   month: "long",
   year: "numeric",
 });
-const monthFormat = new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric" });
 const weekdayFormat = new Intl.DateTimeFormat("id-ID", { weekday: "short" });
 const CALENDAR_WORDS = {
-  formatCaption: (month: Date) => monthFormat.format(month),
   formatWeekdayName: (weekday: Date) => weekdayFormat.format(weekday),
-};
-const CALENDAR_LABELS = {
-  labelNext: () => "Bulan berikutnya",
-  labelPrevious: () => "Bulan sebelumnya",
-  labelDayButton: (day: Date, modifiers: { selected?: boolean }) =>
-    `${dayFormat.format(day)}${modifiers.selected ? ", dipilih" : ""}`,
 };
