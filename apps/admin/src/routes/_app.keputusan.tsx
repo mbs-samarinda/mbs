@@ -106,6 +106,7 @@ function Board() {
   const first = board.data?.pages[0];
   const counts = first?.counts;
   const open = search.id ?? rows[0]?.applicationId;
+  const [notice, setNotice] = useState<string | null>(null);
 
   return (
     <div className="grid min-w-0 content-start">
@@ -136,6 +137,7 @@ function Board() {
             to="/keputusan"
             search={entry.key === "belum" ? {} : { tab: entry.key }}
             aria-current={entry.key === current.key ? "page" : undefined}
+            onClick={() => setNotice(null)}
             className={cn(chipClass(entry.key === current.key), "tabular-nums")}
           >
             {entry.label}{" "}
@@ -150,6 +152,11 @@ function Board() {
           </Link>
         ))}
       </nav>
+      {notice && (
+        <output className="block border-b border-border bg-success-tint px-[min(2rem,5vw)] py-2 text-sm text-success">
+          {notice}
+        </output>
+      )}
 
       {open === undefined ? (
         <Empty tab={current.key} />
@@ -182,7 +189,7 @@ function Board() {
               </div>
             )}
           </div>
-          <Pane key={open} applicationId={open} />
+          <Pane key={open} applicationId={open} onSaved={setNotice} />
         </div>
       )}
     </div>
@@ -287,7 +294,13 @@ function BoardRow({ row, tab, open }: { row: DecisionRow; tab: TabKey; open: boo
   );
 }
 
-function Pane({ applicationId }: { applicationId: string }) {
+function Pane({
+  applicationId,
+  onSaved,
+}: {
+  applicationId: string;
+  onSaved: (message: string) => void;
+}) {
   const { data, isPending, isError } = useQuery(applicationDecisionQuery(applicationId));
 
   if (isError) {
@@ -330,7 +343,7 @@ function Pane({ applicationId }: { applicationId: string }) {
       <Facts data={data} />
       <section className="grid gap-3 border-t border-border pt-5">
         <h2 className="font-medium">Keputusan</h2>
-        <DecisionArea key={data.decisions.length} data={data} />
+        <DecisionArea key={data.decisions.length} data={data} onSaved={onSaved} />
       </section>
       <History data={data} />
     </div>
@@ -441,7 +454,13 @@ const REFUSED: Partial<Record<string, string>> = {
  * decision once the publish time has passed, asks first: the second tells the
  * family at once.
  */
-function DecisionArea({ data }: { data: ApplicationDecision }) {
+function DecisionArea({
+  data,
+  onSaved,
+}: {
+  data: ApplicationDecision;
+  onSaved: (message: string) => void;
+}) {
   const queryClient = useQueryClient();
   const current = data.decisions[0];
   const [pending, setPending] = useState<Decision | null>(null);
@@ -457,8 +476,13 @@ function DecisionArea({ data }: { data: ApplicationDecision }) {
         publishNow: late,
         idempotencyKey,
       }),
-    onSuccess: async () => {
+    onSuccess: async ({ published }, decision) => {
       setIdempotencyKey(crypto.randomUUID());
+      onSaved(
+        published
+          ? `${data.childName}: ${LABEL[decision]}, sudah diumumkan. Keluarga dikirimi email.`
+          : `${data.childName}: ${LABEL[decision]}, tersimpan.`,
+      );
       await queryClient.invalidateQueries({ queryKey: ["decisions"] });
       await queryClient.invalidateQueries({ queryKey: ["applications"] });
       await queryClient.invalidateQueries({ queryKey: ["dashboard"] });
