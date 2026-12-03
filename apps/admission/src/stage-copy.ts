@@ -104,7 +104,7 @@ export const STAGE_COPY: Record<FamilyStage, StageCopy> = {
     next: (application) =>
       sentBack(application, "REQUEST_REREGISTRATION_FIX")
         ? "Ada bagian daftar ulang yang perlu diperbaiki. Caranya akan muncul di halaman ini."
-        : `Selamat, ${application.childName} diterima di ${schoolName(application.schoolKey)}! Langkah berikutnya daftar ulang: bayar biaya daftar ulang, unggah dokumen, dan setujui ketentuan sekolah. Caranya akan muncul di halaman ini.`,
+        : `Selamat, ${application.childName} diterima di ${schoolName(application.schoolKey)}! Langkah berikutnya daftar ulang. Caranya akan muncul di halaman ini.`,
   },
   REREGISTRATION_REVIEW: {
     turn: "COMMITTEE",

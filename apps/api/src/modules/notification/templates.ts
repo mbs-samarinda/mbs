@@ -136,7 +136,7 @@ export const TEMPLATES: { [K in TemplateKey]: Template<TemplateInput<K>> } = {
     subject: `Selamat, ${childName} diterima`,
     happened: `Selamat, ${childName} diterima di ${schoolName(schoolKey)}.`,
     details: messageLines(schoolKey, schoolMessage),
-    next: "Langkah berikutnya adalah daftar ulang. Kamu perlu membayar biayanya, mengunggah dokumen tambahan, dan menyetujui ketentuan sekolah.",
+    next: "Langkah berikutnya adalah daftar ulang. Caranya akan muncul di halaman status pendaftaran kamu.",
   })),
   "result-not-accepted": eventTemplate(2, ({ childName, schoolKey, schoolMessage }) => ({
     subject: "Hasil pendaftaran",

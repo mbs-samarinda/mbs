@@ -842,7 +842,9 @@ describe("the status page", () => {
     });
     open(`/status/${APPLICATION_ID}`);
     expect(await screen.findByRole("heading", { name: "Diterima" })).toBeVisible();
-    expect(screen.getByText(/Langkah berikutnya daftar ulang/)).toBeVisible();
+    const next = screen.getByText(/Langkah berikutnya daftar ulang/);
+    expect(next).toBeVisible();
+    expect(next).not.toHaveTextContent(/bayar|unggah|setujui/i);
     expect(
       screen.getByRole("heading", { name: "Pesan dari SMP Islam Terpadu Madina" }),
     ).toBeVisible();

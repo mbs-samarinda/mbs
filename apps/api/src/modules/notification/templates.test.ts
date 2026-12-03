@@ -97,7 +97,7 @@ const PINNED: { [K in TemplateKey]: { version: number; hash: string } } = {
   "interview-rescheduled": { version: 2, hash: "2734020403a14cfc" },
   "interview-attended": { version: 1, hash: "29056541baa0f17e" },
   "interview-missed": { version: 1, hash: "a102b1aade18141c" },
-  "result-accepted": { version: 3, hash: "301e6e40d7f5ca71" },
+  "result-accepted": { version: 3, hash: "636958e90b43cfe7" },
   "result-not-accepted": { version: 2, hash: "65a97dbe1a51a2c8" },
   "reregistration-received": { version: 2, hash: "1f8f2b8bf297f91e" },
   "reregistration-needs-fix": { version: 2, hash: "232a5179abface94" },
