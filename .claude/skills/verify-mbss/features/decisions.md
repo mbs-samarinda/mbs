@@ -40,6 +40,6 @@ Preconditions:
 ## Gotchas
 
 - `ppdb-sim` writes no `interviews` rows, so the pane reads `Hadir, jadwalnya tidak tercatat` and the row has no interview time. Real interviews come from the Wawancara desk.
-- `cycle open` moves the publish time back into the future. Applications published before that keep their result; the header then says `Diumumkan` with a future date while some rows show `Diumumkan`.
+- `cycle open` moves the publish time back into the future, unless a result in the cycle is already published. Then the time stays where it was, because the API refuses to move it.
 - The publish time is the application's own cycle's. A child carried over from an earlier cycle is past it, so deciding it publishes at once.
 - A worst-case name needs `select correct_history('<why>')` in the same transaction, on the throwaway database only.
