@@ -4,12 +4,12 @@ import {
   COMMAND_PAYLOADS,
   type ApplicationInterviews,
   type BusySlot,
+  type Clash,
   type InterviewDeskRow,
   type InterviewMode,
   type InterviewOutcome,
   type InterviewRecord,
   type InterviewTab,
-  type ScheduleResult,
 } from "@mbs/api-contract";
 import { INTERVIEW_MINUTES } from "@mbs/school-config";
 import { formatTime, TIME_ZONE } from "@mbs/school-config/format";
@@ -753,9 +753,7 @@ function ScheduleForm({
   const [errors, setErrors] = useState<Partial<Record<"when" | "place" | "link" | "form", string>>>(
     {},
   );
-  const [serverClashes, setServerClashes] = useState<(ScheduleResult & { saved: false }) | null>(
-    null,
-  );
+  const [serverClashes, setServerClashes] = useState<Clash[] | null>(null);
 
   const list = interviewers.data ?? [];
   const offered = (id: string | null) => id !== null && list.some((each) => each.id === id);
@@ -781,10 +779,14 @@ function ScheduleForm({
       : (busy.data ?? []).filter(
           (slot) => !(slot.applicationId && ids.has(slot.applicationId)) && near(at, slot.startsAt),
         );
-  const clashes = slots.flatMap(({ at }) => clashesOf(at));
+  const shownClashes =
+    serverClashes ??
+    slots.flatMap(({ at }) =>
+      at === null ? [] : clashesOf(at).map((slot) => ({ at, with: slot })),
+    );
 
   const save = useMutation({
-    mutationFn: async (confirm: boolean) => {
+    mutationFn: async (seen: Clash[]) => {
       const time = start ? toWita(start).time.replace(".", ":") : "";
       const common = {
         date: when.day,
@@ -793,7 +795,10 @@ function ScheduleForm({
         ...(offline.length > 0 && place.trim() ? { place: place.trim() } : {}),
         ...(online.length > 0 && link.trim() ? { link: link.trim() } : {}),
         ...(message.trim() ? { message: message.trim() } : {}),
-        confirmClashes: confirm,
+        seenClashes: seen.map((clash) => ({
+          at: clash.at,
+          with: { startsAt: clash.with.startsAt },
+        })),
       };
       return replaces
         ? api.staff.interviews.reschedule({ interviewId: replaces.id, ...common })
@@ -805,7 +810,7 @@ function ScheduleForm({
     },
     onSuccess: async (result) => {
       if (!result.saved) {
-        setServerClashes(result);
+        setServerClashes(result.clashes);
         return;
       }
       await invalidate();
@@ -857,11 +862,10 @@ function ScheduleForm({
     }
     setErrors(found);
     if (Object.keys(found).length > 0) return;
-    save.mutate(clashes.length > 0 || serverClashes !== null);
+    save.mutate(shownClashes);
   };
 
-  const shownClashes = serverClashes?.clashes.map((clash) => clash.with) ?? clashes;
-  const firstClash = shownClashes[0];
+  const firstClash = shownClashes[0]?.with;
 
   return (
     <form noValidate className="grid min-w-0 content-start gap-4" onSubmit={submit}>

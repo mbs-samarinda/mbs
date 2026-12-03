@@ -14,6 +14,7 @@ import {
   type RescheduleInterviewInput,
   type ScheduleInterviewsInput,
   type ScheduleResult,
+  type SeenClash,
 } from "@mbs/api-contract";
 import { schema, type Database, type Transaction } from "@mbs/db";
 import { INTERVIEW_MINUTES, isSchoolKey, type SchoolKey } from "@mbs/school-config";
@@ -175,6 +176,13 @@ async function findClashes(
   return clashes;
 }
 
+const clashKey = (clash: SeenClash) => `${Date.parse(clash.at)}/${Date.parse(clash.with.startsAt)}`;
+
+function hasUnseenClash(clashes: readonly Clash[], seen: readonly SeenClash[]) {
+  const shown = new Set(seen.map(clashKey));
+  return clashes.some((clash) => !shown.has(clashKey(clash)));
+}
+
 type Where = Pick<ScheduleInterviewsInput, "place" | "link">;
 
 function whereFor(mode: InterviewMode, input: Where) {
@@ -250,7 +258,7 @@ export async function scheduleInterviews(
         childName: application.childName,
       })),
     );
-    if (clashes.length > 0 && !input.confirmClashes) return { saved: false, clashes };
+    if (hasUnseenClash(clashes, input.seenClashes)) return { saved: false, clashes };
 
     await insertInterviews(
       tx,
@@ -353,7 +361,7 @@ export async function rescheduleInterview(
   const clashes = await findClashes(db, staff, input.interviewerStaffId, [
     { applicationId: interview.applicationId, at, childName: "" },
   ]);
-  if (clashes.length > 0 && !input.confirmClashes) return { saved: false, clashes };
+  if (hasUnseenClash(clashes, input.seenClashes)) return { saved: false, clashes };
 
   await refuseAsHandled(() =>
     runCommand(

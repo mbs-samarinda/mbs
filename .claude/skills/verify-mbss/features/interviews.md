@@ -32,7 +32,7 @@ Preconditions:
 - **Reschedule.** Open the child on `Hari ini` or `Mendatang`, `click:button:Ubah jadwal`, change the time, `click:button:Simpan jadwal`. The pane's `Riwayat jadwal` shows both rows. Two `interviews` rows exist and the first is unchanged.
 - **Attendance and a note.** `fill:textbox:Catatan untuk panitia=...`, `click:button:Simpan catatan`, then `click:button:Catat hasil` and `click:button:Hadir`. The family's page reads `Menunggu pengumuman` with the message and not the note.
 - **The calendar file.** Mailpit's API lists one attachment, `wawancara.ics`, on `Jadwal wawancara sudah dibuat` and `Jadwal wawancara berubah`. Its `DTSTART` is UTC (10.00 WITA is `T020000Z`), the `UID` stays per child and `SEQUENCE` grows by one per reschedule.
-- **A hundred in a day.** POST the staff session's cookie to `$ADMIN_URL/api/rpc/staff/interviews/schedule` with `{"json":{"applicationIds":[...],"date":"<today>","time":"07:00","gapMinutes":5,"interviewerStaffId":"<id>","place":"...","link":"https://...","confirmClashes":true}}`.
+- **A hundred in a day.** POST the staff session's cookie to `$ADMIN_URL/api/rpc/staff/interviews/schedule` with `{"json":{"applicationIds":[...],"date":"<today>","time":"07:00","gapMinutes":5,"interviewerStaffId":"<id>","place":"...","link":"https://...","seenClashes":[]}}`. Five minutes apart they clash, so it answers `saved: false` with the clashes. Send it again with `seenClashes` set to that answer's `clashes`.
 
 ## Gotchas
 

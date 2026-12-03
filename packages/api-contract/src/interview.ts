@@ -116,6 +116,9 @@ export const BusySlot = z.object({
 });
 export type BusySlot = z.infer<typeof BusySlot>;
 
+export const SeenClash = z.object({ at: At, with: BusySlot.pick({ startsAt: true }) });
+export type SeenClash = z.infer<typeof SeenClash>;
+
 const Place = z.string().trim().min(1).max(300);
 const Link = z.url({ protocol: /^https?$/ }).max(1000);
 const Message = COMMAND_PAYLOADS.RECORD_ATTENDED.shape.message.unwrap();
@@ -130,8 +133,8 @@ const When = {
   /** Used by every daring application in the request. */
   link: Link.optional(),
   message: Message.optional(),
-  /** The screen showed the clash and the staff member saved anyway. */
-  confirmClashes: z.boolean(),
+  /** The server saves only if every clash it finds is one of these. */
+  seenClashes: z.array(SeenClash).max(2000),
 };
 
 export const ScheduleInterviewsInput = z.object({

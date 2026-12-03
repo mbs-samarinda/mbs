@@ -1,3 +1,4 @@
+import type { ScheduleResult } from "@mbs/api-contract";
 import { createDatabase, schema, type Database } from "@mbs/db";
 import { and, eq, sql } from "drizzle-orm";
 import Fastify from "fastify";
@@ -167,12 +168,17 @@ function schedule(
       gapMinutes: 30,
       interviewerStaffId: interviewer.id,
       place: "Ruang tamu, Gedung A",
-      confirmClashes: false,
+      seenClashes: [],
       ...options,
     },
     {},
     OUTBOX,
   );
+}
+
+function seen(result: ScheduleResult) {
+  if (result.saved) throw new Error("Expected clashes.");
+  return result.clashes;
 }
 
 async function stageOf(applicationId: string) {
@@ -290,12 +296,30 @@ describe("scheduling", () => {
     });
     expect(await stageOf(second)).toBe("INTERVIEW_PENDING");
 
-    expect(await schedule([second], { time: "08:15", confirmClashes: true })).toMatchObject({
+    expect(await schedule([second], { time: "08:15", seenClashes: seen(warned) })).toMatchObject({
       saved: true,
       scheduled: 1,
     });
     expect(await schedule([await readyForInterview()], { time: "08:45" })).toMatchObject({
       saved: true,
+    });
+  });
+
+  it("refuses clashes the screen did not show, and answers with all it finds now", async () => {
+    const booked = await readyForInterview();
+    await schedule([booked]);
+    const ids = [await readyForInterview(), await readyForInterview()];
+
+    const warned = await schedule(ids, { time: "07:45" });
+    expect(warned).toMatchObject({ saved: false, clashes: [{}, {}] });
+    const stale = seen(warned).slice(0, 1);
+
+    expect(await schedule(ids, { time: "07:45", seenClashes: stale })).toEqual(warned);
+    expect(await stageOf(ids[0]!)).toBe("INTERVIEW_PENDING");
+
+    expect(await schedule(ids, { time: "07:45", seenClashes: seen(warned) })).toMatchObject({
+      saved: true,
+      scheduled: 2,
     });
   });
 
@@ -327,7 +351,7 @@ describe("scheduling", () => {
     }
 
     const started = performance.now();
-    const result = await schedule(ids, { gapMinutes: 30, confirmClashes: true });
+    const result = await schedule(ids, { gapMinutes: 30, seenClashes: [] });
     const took = performance.now() - started;
 
     expect(result).toEqual({ saved: true, scheduled: 100, skipped: 0 });
@@ -367,7 +391,7 @@ describe("scheduling", () => {
           gapMinutes: 30,
           interviewerStaffId: outsider.id,
           place: "Ruang tamu",
-          confirmClashes: false,
+          seenClashes: [],
         },
         {},
         OUTBOX,
@@ -388,7 +412,7 @@ describe("scheduling", () => {
           gapMinutes: 30,
           interviewerStaffId: interviewer.id,
           place: "Ruang tamu",
-          confirmClashes: false,
+          seenClashes: [],
         },
         {},
         OUTBOX,
@@ -413,7 +437,7 @@ describe("rescheduling", () => {
         interviewerStaffId: staff.id,
         place: "Aula",
         message: "Jadwalnya kami geser.",
-        confirmClashes: false,
+        seenClashes: [],
       },
       {},
       OUTBOX,
@@ -441,7 +465,7 @@ describe("rescheduling", () => {
           time: "10:00",
           interviewerStaffId: staff.id,
           place: "Aula",
-          confirmClashes: false,
+          seenClashes: [],
         },
         {},
         OUTBOX,
@@ -462,7 +486,7 @@ describe("rescheduling", () => {
           time,
           interviewerStaffId: interviewer.id,
           place: "Aula",
-          confirmClashes: true,
+          seenClashes: [],
         },
         {},
         OUTBOX,
@@ -631,7 +655,7 @@ describe("the email", () => {
         time: "10:00",
         interviewerStaffId: interviewer.id,
         place: "Aula",
-        confirmClashes: false,
+        seenClashes: [],
       },
       {},
       OUTBOX,

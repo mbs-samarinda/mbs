@@ -213,10 +213,7 @@ export const contract = {
         .output(z.void())
         .errors({ ALREADY_HANDLED: { status: 409 }, CONFLICT: { status: 409 } }),
     },
-    /**
-     * A clash is a warning, not a refusal: scheduling answers with the clashes
-     * until the request says the staff member saw them.
-     */
+    /** A clash is a warning, not a refusal. */
     interviews: {
       list: oc.input(ListInterviewsInput).output(InterviewDeskPage),
       open: oc.input(z.object({ applicationId: z.uuid() })).output(ApplicationInterviews),
