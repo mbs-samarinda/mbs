@@ -31,6 +31,8 @@ import {
 } from "../../errors.ts";
 import { findCycleById } from "../admission/repository.ts";
 import type { StaffContext } from "../auth/authorization.ts";
+import { interviewCalendar } from "../interview/calendar.ts";
+import { findLiveInterviewId, loadForFamily } from "../interview/repository.ts";
 import { enqueueEventEmails, type OutboxSettings } from "../notification/outbox.ts";
 import { formatRegistrationNumber } from "./registration-number.ts";
 import {
@@ -78,10 +80,11 @@ export async function loadFamilyApplication(
   const found = await findApplicationForUser(db, applicationId, family.userId);
   if (!found) throw new NotFoundError("No such application.");
 
-  const [cycle, documents, events] = await Promise.all([
+  const [cycle, documents, events, interview] = await Promise.all([
     findCycleById(db, found.admissionCycleId),
     listPromisedDocuments(db, found.id, "REGISTRATION"),
     listFamilyVisibleEvents(db, found.id),
+    found.stage === "INTERVIEW_SCHEDULED" ? familyInterview(db, found.id) : null,
   ]);
   return {
     ...toFamilySummary(found),
@@ -89,12 +92,27 @@ export async function loadFamilyApplication(
     documents,
     interviewMode: found.interviewMode,
     resultPublishAt: cycle!.resultPublishAt.toISOString(),
+    interview,
     events: events.map(({ command, createdAt, actorType, payload }) => ({
       command: FamilyCommand.parse(command),
       at: createdAt.toISOString(),
       actor: actorType,
       reason: reasonForFamily(actorType, payload),
     })),
+  };
+}
+
+async function familyInterview(db: Database, applicationId: string) {
+  const id = await findLiveInterviewId(db, applicationId);
+  const interview = id ? await loadForFamily(db, id) : null;
+  if (!interview || !isSchoolKey(interview.schoolKey)) return null;
+  return {
+    startsAt: interview.startsAt.toISOString(),
+    mode: interview.mode,
+    place: interview.place,
+    link: interview.link,
+    message: interview.message,
+    calendar: interviewCalendar({ ...interview, schoolKey: interview.schoolKey }),
   };
 }
 
@@ -109,9 +127,11 @@ function toFamilySummary({
   return { id, registrationNumber, schoolKey, childName, stage: familyStage(stage) };
 }
 
-/** A reason is for the family to read only when the committee gave it. */
+/** A reason or message is for the family to read only when the committee gave it. */
 function reasonForFamily(actorType: ActorType, payload: CommandPayload<ApplicationCommand>) {
-  return actorType === "STAFF" && "reason" in payload ? (payload.reason ?? null) : null;
+  if (actorType !== "STAFF") return null;
+  if ("reason" in payload && payload.reason) return payload.reason;
+  return "message" in payload ? (payload.message ?? null) : null;
 }
 
 export type Actor =
@@ -301,6 +321,8 @@ async function notifyFamily(
     schoolKey: written.schoolKey,
     registrationNumber: written.application.registrationNumber,
     staffReason: written.staffReason,
+    interviewId:
+      "interviewId" in written.event.payload ? (written.event.payload.interviewId ?? null) : null,
     template: result.notification,
     settings: outbox,
   });

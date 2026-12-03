@@ -67,6 +67,14 @@ export const STAFF_LOGIN_EMAIL_KINDS = ["INSTITUTIONAL", "PERSONAL"] as const;
 
 export const DOCUMENT_STAGES = ["REGISTRATION", "REREGISTRATION"] as const;
 export const INTERVIEW_MODES = ["OFFLINE", "ONLINE"] as const;
+export const INTERVIEW_OUTCOMES = ["ATTENDED", "NO_SHOW"] as const;
+
+/**
+ * How long one interview holds its interviewer. There is no duration per row:
+ * Afief chose one length for every interview, used to warn of a clash and to
+ * space out a batch.
+ */
+export const INTERVIEW_MINUTES = 30;
 
 export const APPLICATION_STAGES = [
   "PAYMENT_DUE",

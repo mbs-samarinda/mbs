@@ -1,13 +1,19 @@
 import { ORPCError } from "@mbs/api-client/rpc";
-import type { FamilyApplication } from "@mbs/api-contract";
+import type { FamilyApplication, FamilyInterview } from "@mbs/api-contract";
 import { finishedMilestones } from "@mbs/school-config";
-import { formatDateTime } from "@mbs/school-config/format";
+import { formatDateTime, formatDayOfWeek, formatTime } from "@mbs/school-config/format";
 import { buttonVariants } from "@mbs/ui/components/button";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ArrowLeftIcon, FileTextIcon } from "lucide-react";
-import { useState } from "react";
+import {
+  ArrowLeftIcon,
+  CalendarPlusIcon,
+  FileTextIcon,
+  MonitorIcon,
+  SchoolIcon,
+} from "lucide-react";
+import { useState, type ReactNode } from "react";
 
 import { applicationQuery, paymentQuery } from "../api.ts";
 import { useDraft } from "../draft.ts";
@@ -80,6 +86,9 @@ function Status() {
             Bayar
           </Link>
         )}
+        {application.stage === "INTERVIEW_SCHEDULED" && application.interview && (
+          <Interview interview={application.interview} />
+        )}
         {application.stage === "PAYMENT_REVIEW" && (
           <SentProof accountId={account.id} applicationId={applicationId} />
         )}
@@ -142,6 +151,68 @@ function SentProof({ accountId, applicationId }: { accountId: string; applicatio
           <p className="text-sm text-muted-foreground">{caption}</p>
         </>
       )}
+    </div>
+  );
+}
+
+function Interview({ interview }: { interview: FamilyInterview }) {
+  const online = interview.mode === "ONLINE";
+  return (
+    <>
+      <dl className="mt-3 grid gap-2.5 text-pretty">
+        <Line term="Hari">
+          <span className="font-semibold">{formatDayOfWeek(interview.startsAt)}</span>
+        </Line>
+        <Line term="Jam">
+          <span className="font-semibold tabular-nums">{formatTime(interview.startsAt)}</span>
+        </Line>
+        <Line term="Cara">
+          <span className="inline-flex items-center gap-1.5">
+            {online ? (
+              <MonitorIcon aria-hidden className="size-4 shrink-0" />
+            ) : (
+              <SchoolIcon aria-hidden className="size-4 shrink-0" />
+            )}
+            {online ? "Daring, lewat video call" : "Datang ke sekolah"}
+          </span>
+        </Line>
+        {online && interview.link ? (
+          <Line term="Tautan">
+            <a
+              href={interview.link}
+              target="_blank"
+              rel="noreferrer"
+              className="font-medium wrap-anywhere underline underline-offset-4"
+            >
+              {interview.link}
+            </a>
+          </Line>
+        ) : (
+          <Line term="Tempat">
+            <span className="wrap-anywhere">{interview.place}</span>
+          </Line>
+        )}
+      </dl>
+      {interview.message && (
+        <p className="mt-3 text-pretty wrap-anywhere whitespace-pre-line">{interview.message}</p>
+      )}
+      <a
+        href={`data:text/calendar;charset=utf-8,${encodeURIComponent(interview.calendar)}`}
+        download="wawancara.ics"
+        className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-info/30 px-4 font-medium hover:bg-info/5"
+      >
+        <CalendarPlusIcon aria-hidden className="size-4 shrink-0" />
+        Simpan ke kalender
+      </a>
+    </>
+  );
+}
+
+function Line({ term, children }: { term: string; children: ReactNode }) {
+  return (
+    <div className="grid min-w-0 grid-cols-[4.5rem_minmax(0,1fr)] gap-2">
+      <dt className="text-info/80">{term}</dt>
+      <dd className="min-w-0">{children}</dd>
     </div>
   );
 }

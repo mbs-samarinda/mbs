@@ -1,8 +1,11 @@
 import { schema, type Database, type Transaction } from "@mbs/db";
-import { SIGN_IN_CODE_TEMPLATE, type SchoolKey } from "@mbs/school-config";
+import { isSchoolKey, SIGN_IN_CODE_TEMPLATE, type SchoolKey } from "@mbs/school-config";
 import { and, desc, eq, gt, inArray, sql, type SQL } from "drizzle-orm";
 
 import { findLatestProfileVersion } from "../application/repository.ts";
+import { interviewCalendar } from "../interview/calendar.ts";
+import { loadForFamily } from "../interview/repository.ts";
+import type { Attachment } from "./email.ts";
 import { TEMPLATES, type EventTemplateKey } from "./templates.ts";
 
 export type NotificationRow = typeof schema.notifications.$inferSelect;
@@ -19,6 +22,7 @@ export async function enqueueEventEmails(
     schoolKey: SchoolKey;
     registrationNumber: string;
     staffReason: string | null;
+    interviewId: string | null;
     template: EventTemplateKey;
     settings: OutboxSettings;
   },
@@ -33,6 +37,7 @@ export async function enqueueEventEmails(
   const profile = await findLatestProfileVersion(tx, input.applicationId);
   if (!profile) throw new Error("An application has no form.");
 
+  const interview = input.interviewId ? await loadForFamily(tx, input.interviewId) : null;
   const template = TEMPLATES[input.template];
   const rendered = template.render({
     childName: profile.data.childFullName,
@@ -40,6 +45,13 @@ export async function enqueueEventEmails(
     registrationNumber: input.registrationNumber,
     reason: input.staffReason,
     appUrl: input.settings.familyAppUrl,
+    interview: interview && {
+      startsAt: interview.startsAt.toISOString(),
+      mode: interview.mode,
+      place: interview.place,
+      link: interview.link,
+      message: interview.message,
+    },
   });
 
   await tx
@@ -59,6 +71,29 @@ export async function enqueueEventEmails(
       })),
     )
     .onConflictDoNothing();
+}
+
+/**
+ * Built when the email goes out rather than stored with it, from the interview
+ * row the event names, which never changes.
+ */
+export async function attachmentsFor(db: Database, row: NotificationRow): Promise<Attachment[]> {
+  if (!row.eventId) return [];
+  const [event] = await db
+    .select({ payload: schema.applicationEvents.payload })
+    .from(schema.applicationEvents)
+    .where(eq(schema.applicationEvents.id, row.eventId));
+  const interviewId = event && "interviewId" in event.payload ? event.payload.interviewId : null;
+  if (!interviewId) return [];
+  const interview = await loadForFamily(db, interviewId);
+  if (!interview || !isSchoolKey(interview.schoolKey)) return [];
+  return [
+    {
+      filename: "wawancara.ics",
+      contentType: "text/calendar; charset=utf-8; method=PUBLISH",
+      content: interviewCalendar({ ...interview, schoolKey: interview.schoolKey }),
+    },
+  ];
 }
 
 export async function insertSignInCodeNotification(db: Database, id: string, recipient: string) {

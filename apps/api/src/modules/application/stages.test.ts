@@ -169,7 +169,7 @@ describe("transition", () => {
 });
 
 describe("COMMITTEE_STAGES", () => {
-  it("holds the stages the committee acts on next, leaving INTERVIEW_SCHEDULED out until P9 stores the interview time", () => {
+  it("holds the stages the committee acts on next, leaving INTERVIEW_SCHEDULED to the interview desk", () => {
     expect(COMMITTEE_STAGES.toSorted()).toEqual(
       [
         "PAYMENT_REVIEW",

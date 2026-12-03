@@ -1,6 +1,6 @@
 import { fetchAccount } from "@mbs/api-client/auth";
 import { createApiClient, ORPCError } from "@mbs/api-client/rpc";
-import type { ListApplicationsInput, SchoolKey } from "@mbs/api-contract";
+import type { InterviewTab, ListApplicationsInput, SchoolKey } from "@mbs/api-contract";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 export const api = createApiClient();
@@ -133,4 +133,30 @@ export const applicationDocumentsQuery = (applicationId: string) =>
     refetchOnMount: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
+  });
+
+export const interviewDeskQuery = (tab: InterviewTab) =>
+  infiniteQueryOptions({
+    queryKey: ["interviews", "desk", tab],
+    queryFn: ({ pageParam }) => api.staff.interviews.list({ tab, page: pageParam }),
+    initialPageParam: 1,
+    getNextPageParam: (last) =>
+      last.page * last.pageSize < last.total ? last.page + 1 : undefined,
+  });
+
+export const applicationInterviewsQuery = (applicationId: string) =>
+  queryOptions({
+    queryKey: ["interviews", "one", applicationId],
+    queryFn: () => api.staff.interviews.open({ applicationId }),
+  });
+
+export const interviewersQuery = queryOptions({
+  queryKey: ["interviews", "interviewers"],
+  queryFn: () => api.staff.interviews.interviewers(),
+});
+
+export const busyQuery = (interviewerStaffId: string, date: string) =>
+  queryOptions({
+    queryKey: ["interviews", "busy", interviewerStaffId, date],
+    queryFn: () => api.staff.interviews.busy({ interviewerStaffId, date }),
   });

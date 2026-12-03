@@ -201,7 +201,8 @@ export const TRANSITIONS = {
  * DECIDE keeps it DECIDED and the system publishes it.
  *
  * INTERVIEW_SCHEDULED is taken out by hand. It is the committee's turn only once
- * the interview time has passed, and no interview time is stored yet.
+ * the interview time has passed, and the Wawancara desk shows those times
+ * itself, with any that passed unrecorded on its Hari ini tab.
  */
 export const COMMITTEE_STAGES: readonly ApplicationStage[] = [
   ...new Set(

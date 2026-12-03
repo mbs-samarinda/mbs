@@ -1,11 +1,14 @@
 import { createTransport } from "nodemailer";
 
+export type Attachment = { filename: string; contentType: string; content: string };
+
 export type OutgoingEmail = {
   id: string;
   to: string;
   subject: string;
   text: string;
   html: string;
+  attachments?: Attachment[];
 };
 
 export type SendResult = { responseCode: string | null };
@@ -54,6 +57,7 @@ export function createSmtpMailer(options: { url: string; from: string; domain: s
           subject: message.subject,
           text: message.text,
           html: message.html,
+          attachments: message.attachments,
           messageId: messageIdFor(message.id, options.domain),
         });
         return { responseCode: replyCode(info.response) };
