@@ -50,6 +50,8 @@ export class ConflictError extends Error {
     | "NEEDS_WHERE"
     | "IN_THE_PAST"
     | "NOT_STARTED"
+    | "PUBLISHED"
+    | "PUBLISH_TIME_PASSED"
     | "ALREADY_HANDLED" = "CONFLICT";
   /** What the screen needs to explain the refusal, in the shape the contract declares. */
   readonly data: unknown = undefined;
@@ -107,6 +109,14 @@ export class InThePastError extends ConflictError {
 
 export class NotStartedError extends ConflictError {
   override readonly code = "NOT_STARTED";
+}
+
+export class PublishedError extends ConflictError {
+  override readonly code = "PUBLISHED";
+}
+
+export class PublishTimePassedError extends ConflictError {
+  override readonly code = "PUBLISH_TIME_PASSED";
 }
 
 export class IllegalTransitionError extends ConflictError {}

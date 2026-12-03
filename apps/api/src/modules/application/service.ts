@@ -8,7 +8,9 @@ import {
   type ActorType,
   type ApplicantProfileInput,
   type ApplicationCommand,
+  type ApplicationStage,
   type CommandPayload,
+  type Decision,
   type FamilyApplication,
   type FamilyApplicationSummary,
   type SchoolKey,
@@ -31,6 +33,7 @@ import {
 } from "../../errors.ts";
 import { findCycleById } from "../admission/repository.ts";
 import type { StaffContext } from "../auth/authorization.ts";
+import { findSchoolMessage } from "../decision/repository.ts";
 import { interviewCalendar } from "../interview/calendar.ts";
 import { findLiveInterviewId, loadForFamily } from "../interview/repository.ts";
 import { enqueueEventEmails, type OutboxSettings } from "../notification/outbox.ts";
@@ -63,7 +66,13 @@ import {
   type ApplicationEventRow,
   type ApplicationRow,
 } from "./repository.ts";
-import { familyStage, requiredCommand, transition, type NotificationKey } from "./stages.ts";
+import {
+  familyStage,
+  requiredCommand,
+  transition,
+  TRANSITIONS,
+  type NotificationKey,
+} from "./stages.ts";
 
 export async function listFamilyApplications(
   db: Database,
@@ -80,11 +89,13 @@ export async function loadFamilyApplication(
   const found = await findApplicationForUser(db, applicationId, family.userId);
   if (!found) throw new NotFoundError("No such application.");
 
-  const [cycle, documents, events, interview] = await Promise.all([
+  const outcome = RESULT_STAGES[found.stage];
+  const [cycle, documents, events, interview, schoolMessage] = await Promise.all([
     findCycleById(db, found.admissionCycleId),
     listPromisedDocuments(db, found.id, "REGISTRATION"),
     listFamilyVisibleEvents(db, found.id),
     found.stage === "INTERVIEW_SCHEDULED" ? familyInterview(db, found.id) : null,
+    outcome ? findSchoolMessage(db, found.id, outcome) : null,
   ]);
   return {
     ...toFamilySummary(found),
@@ -93,6 +104,7 @@ export async function loadFamilyApplication(
     interviewMode: found.interviewMode,
     resultPublishAt: cycle!.resultPublishAt.toISOString(),
     interview,
+    schoolMessage,
     events: events.map(({ command, createdAt, actorType, payload }) => ({
       command: FamilyCommand.parse(command),
       at: createdAt.toISOString(),
@@ -101,6 +113,12 @@ export async function loadFamilyApplication(
     })),
   };
 }
+
+/** Where a published result leaves an application. The school's message belongs only there. */
+const RESULT_STAGES: Partial<Record<ApplicationStage, Decision>> = {
+  [TRANSITIONS.PUBLISH_ACCEPTED.to]: "ACCEPTED",
+  [TRANSITIONS.PUBLISH_NOT_ACCEPTED.to]: "NOT_ACCEPTED",
+};
 
 async function familyInterview(db: Database, applicationId: string) {
   const id = await findLiveInterviewId(db, applicationId);
@@ -414,8 +432,9 @@ export async function addNote(
   });
 }
 
+/** Inside another transaction it runs as a savepoint, so a caller can join two commands. */
 export async function runCommand(
-  db: Database,
+  db: Database | Transaction,
   input: Omit<CommandContext, "expectedSeq"> & { expectedSeq: number | null },
   command: ApplicationCommand,
   outbox: OutboxSettings,

@@ -19,6 +19,11 @@ import {
   submitApplicationProcedure,
 } from "./modules/application/procedures.ts";
 import {
+  decideProcedure,
+  listDecisionsProcedure,
+  openDecisionProcedure,
+} from "./modules/decision/procedures.ts";
+import {
   beginDocumentUploadProcedure,
   chooseInterviewModeProcedure,
   getDocumentsPageProcedure,
@@ -112,6 +117,11 @@ export const router = {
       schedule: scheduleInterviewsProcedure,
       reschedule: rescheduleInterviewProcedure,
       recordOutcome: recordOutcomeProcedure,
+    },
+    decisions: {
+      list: listDecisionsProcedure,
+      open: openDecisionProcedure,
+      decide: decideProcedure,
     },
   },
   admin: {

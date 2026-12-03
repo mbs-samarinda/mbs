@@ -28,6 +28,13 @@ import {
   SaveCycleInput,
 } from "./cycle-setup.ts";
 import {
+  ApplicationDecision,
+  DecideInput,
+  Decided,
+  DecisionBoard,
+  ListDecisionsInput,
+} from "./decision.ts";
+import {
   ApplicationToReview,
   BeginDocumentUploadInput,
   ChooseInterviewModeInput,
@@ -82,6 +89,7 @@ import {
 export * from "./application.ts";
 export * from "./committee.ts";
 export * from "./cycle-setup.ts";
+export * from "./decision.ts";
 export * from "./document.ts";
 export * from "./interview.ts";
 export * from "./payment.ts";
@@ -242,6 +250,23 @@ export const contract = {
         .errors({
           NOT_STARTED: { status: 409 },
           ALREADY_HANDLED: { status: 409 },
+          CONFLICT: { status: 409 },
+        }),
+    },
+    /**
+     * A decision stays with the committee until the cycle's publish time.
+     * PUBLISHED: the family already has it. PUBLISH_TIME_PASSED: saving would
+     * tell the family at once, and the screen has not said so yet.
+     */
+    decisions: {
+      list: oc.input(ListDecisionsInput).output(DecisionBoard),
+      open: oc.input(z.object({ applicationId: z.uuid() })).output(ApplicationDecision),
+      decide: oc
+        .input(DecideInput)
+        .output(Decided)
+        .errors({
+          PUBLISHED: { status: 409 },
+          PUBLISH_TIME_PASSED: { status: 409 },
           CONFLICT: { status: 409 },
         }),
     },

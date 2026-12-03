@@ -139,6 +139,8 @@ export const FamilyApplication = FamilyApplicationSummary.extend({
   resultPublishAt: z.iso.datetime(),
   /** Set while an interview time is waiting for the family. */
   interview: FamilyInterview.nullable(),
+  /** The school's words to an accepted or a not accepted family. Null before the result is out. */
+  schoolMessage: z.string().nullable(),
   /** Oldest first. */
   events: z.array(FamilyEvent),
 });

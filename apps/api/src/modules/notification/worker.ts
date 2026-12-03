@@ -36,6 +36,8 @@ type WorkerOptions = {
   timeoutMs?: number;
   batchSize?: number;
   now?: () => Date;
+  /** Runs each tick before sending, only in the process that holds the outbox lock. */
+  publishResults?: () => Promise<unknown>;
 };
 
 export type NotificationWorker = ReturnType<typeof createNotificationWorker>;
@@ -189,8 +191,17 @@ export function createNotificationWorker(options: WorkerOptions) {
     return sendUpTo(() => claimNext(db, leaseSeconds, "queue"), holdLock, sendOne);
   }
 
+  async function publishThenSend() {
+    try {
+      await options.publishResults?.();
+    } catch (error) {
+      log.error({ errorClass: classOf(error) }, "notification worker failed to publish results");
+    }
+    return sendBatch();
+  }
+
   function runBatch(): Promise<number> {
-    current ??= sendBatch().finally(() => {
+    current ??= publishThenSend().finally(() => {
       current = null;
     });
     return current;

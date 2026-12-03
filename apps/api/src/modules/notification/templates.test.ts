@@ -13,6 +13,7 @@ const input = {
   reason: "Foto buram & terpotong.",
   appUrl: "https://admission.mbss.sch.id",
   interview: null,
+  schoolMessage: null,
 } as const;
 
 const eventKeys = [
@@ -61,6 +62,18 @@ describe("email templates", () => {
     expect(online.text).not.toContain("Tempat:");
   });
 
+  it("adds the school's message to a result, one paragraph per line", () => {
+    const mail = TEMPLATES["result-not-accepted"].render({
+      ...input,
+      schoolMessage: "Terima kasih sudah mendaftar.\n\nBiaya pendaftaran tidak dikembalikan.",
+    });
+    expect(mail.text).toContain("tidak diterima");
+    expect(mail.text).toContain(
+      "Pesan dari SMP Islam Terpadu Madina:\n\nTerima kasih sudah mendaftar.\n\nBiaya pendaftaran tidak dikembalikan.",
+    );
+    expect(TEMPLATES["result-accepted"].render(input).text).not.toContain("Pesan dari");
+  });
+
   it("puts the code in the sign-in email and says how long it works", () => {
     const mail = TEMPLATES[SIGN_IN_CODE_TEMPLATE].render({ code: "482913", minutes: 5 });
     expect(mail.subject).toContain("482913");
@@ -84,8 +97,8 @@ const PINNED: { [K in TemplateKey]: { version: number; hash: string } } = {
   "interview-rescheduled": { version: 2, hash: "2734020403a14cfc" },
   "interview-attended": { version: 1, hash: "29056541baa0f17e" },
   "interview-missed": { version: 1, hash: "a102b1aade18141c" },
-  "result-accepted": { version: 2, hash: "301e6e40d7f5ca71" },
-  "result-not-accepted": { version: 1, hash: "1cc461b1c3a2af6a" },
+  "result-accepted": { version: 3, hash: "301e6e40d7f5ca71" },
+  "result-not-accepted": { version: 2, hash: "65a97dbe1a51a2c8" },
   "reregistration-received": { version: 2, hash: "1f8f2b8bf297f91e" },
   "reregistration-needs-fix": { version: 2, hash: "232a5179abface94" },
   enrolled: { version: 1, hash: "b2d16559df759995" },

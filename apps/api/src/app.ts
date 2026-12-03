@@ -19,6 +19,7 @@ import {
   type FamilyAuth,
   type StaffAuth,
 } from "./modules/auth/auth.ts";
+import { publishDueResults } from "./modules/decision/service.ts";
 import { createFiles, createStorage } from "./modules/files/service.ts";
 import { createSmtpMailer, type Mailer } from "./modules/notification/email.ts";
 import {
@@ -82,6 +83,8 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
       }),
     log: app.log,
     codeMinutes: SIGN_IN_CODE_MINUTES,
+    publishResults: () =>
+      publishDueResults(db, { familyAppUrl: config.auth.familyAppUrl }, app.log),
   });
   app.decorate("notifications", notifications);
   app.addHook("onClose", async () => {
