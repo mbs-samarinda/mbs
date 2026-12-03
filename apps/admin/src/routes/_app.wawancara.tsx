@@ -1178,7 +1178,7 @@ function Notes({ data, canAdd }: { data: ApplicationInterviews; canAdd: boolean 
 
   return (
     <section className="grid gap-2 border-t border-border pt-5">
-      <h2 className="text-sm font-medium">Catatan panitia</h2>
+      <h2 className="text-sm font-medium">Catatan internal</h2>
       {data.notes.length === 0 ? (
         <p className="text-sm text-muted-foreground">Belum ada catatan.</p>
       ) : (
