@@ -257,6 +257,7 @@ export const contract = {
      * A decision stays with the committee until the cycle's publish time.
      * PUBLISHED: the family already has it. PUBLISH_TIME_PASSED: saving would
      * tell the family at once, and the screen has not said so yet.
+     * ALREADY_HANDLED: the application left the board, for example withdrawn.
      */
     decisions: {
       list: oc.input(ListDecisionsInput).output(DecisionBoard),
@@ -267,6 +268,7 @@ export const contract = {
         .errors({
           PUBLISHED: { status: 409 },
           PUBLISH_TIME_PASSED: { status: 409 },
+          ALREADY_HANDLED: { status: 409 },
           CONFLICT: { status: 409 },
         }),
     },

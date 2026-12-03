@@ -37,7 +37,7 @@ type WorkerOptions = {
   batchSize?: number;
   now?: () => Date;
   /** Runs each tick before sending, only in the process that holds the outbox lock. */
-  publishResults?: () => Promise<unknown>;
+  publishResults?: (isStopped: () => boolean) => Promise<unknown>;
 };
 
 export type NotificationWorker = ReturnType<typeof createNotificationWorker>;
@@ -193,7 +193,7 @@ export function createNotificationWorker(options: WorkerOptions) {
 
   async function publishThenSend() {
     try {
-      await options.publishResults?.();
+      await options.publishResults?.(() => stopped !== null);
     } catch (error) {
       log.error({ errorClass: classOf(error) }, "notification worker failed to publish results");
     }

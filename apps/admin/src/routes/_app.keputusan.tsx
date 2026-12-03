@@ -86,7 +86,6 @@ const shortWhen = (iso: string) =>
 const longWhen = (iso: string) =>
   `${longDay.format(new Date(iso))}, ${clock.format(new Date(iso))} WITA`;
 
-/** "4 hari 22 jam lagi", "40 menit lagi". */
 function untilPublish(publishAt: string) {
   const minutes = Math.max(1, Math.ceil((Date.parse(publishAt) - serverNow().getTime()) / 60_000));
   const days = Math.floor(minutes / 1440);
@@ -196,7 +195,6 @@ function Board() {
   );
 }
 
-/** The publish moment as one line: when, and how long until, or how many families know. */
 function PublishLine({ publishAt, emailed }: { publishAt: string; emailed: number }) {
   const passed = hasPassed(publishAt);
   const Icon = passed ? LockIcon : MegaphoneIcon;
@@ -343,7 +341,7 @@ function Pane({
       <Facts data={data} />
       <section className="grid gap-3 border-t border-border pt-5">
         <h2 className="font-medium">Keputusan</h2>
-        <DecisionArea key={data.decisions.length} data={data} onSaved={onSaved} />
+        <DecisionArea data={data} onSaved={onSaved} />
       </section>
       <History data={data} />
     </div>
@@ -446,6 +444,8 @@ const codeOf = (error: unknown) => (error instanceof ORPCError ? error.code : nu
 const REFUSED: Partial<Record<string, string>> = {
   CONFLICT:
     "Keputusan ini baru saja diubah panitia lain. Lihat yang terbaru di riwayat, lalu pilih lagi.",
+  ALREADY_HANDLED:
+    "Pendaftar ini sudah tidak menunggu keputusan, misalnya karena keluarga membatalkannya.",
   FORBIDDEN: "Akun kamu hanya bisa melihat keputusan.",
 };
 
@@ -493,7 +493,8 @@ function DecisionArea({
         setLate(true);
         setPending(decision);
       }
-      if (code === "PUBLISHED" || code === "CONFLICT") {
+      if (code === "PUBLISHED" || code === "CONFLICT" || code === "ALREADY_HANDLED") {
+        setPending(null);
         setIdempotencyKey(crypto.randomUUID());
         await queryClient.invalidateQueries({ queryKey: ["decisions"] });
       }
@@ -601,7 +602,7 @@ function DecisionArea({
   );
 }
 
-/** Two choices, one pressed. Pressed is filled; colour only repeats the label. */
+/** Colour only repeats the label and the icon, so the choice never rests on colour alone. */
 function Choice({
   decision,
   on,
@@ -678,7 +679,7 @@ function Locked({ decision, at }: { decision: Decision; at: string }) {
   );
 }
 
-/** Said before saving, never after. */
+/** Said before saving, never after: the family may read the result the moment it is saved. */
 function Notice({ children }: { children: ReactNode }) {
   return (
     <div
@@ -691,7 +692,6 @@ function Notice({ children }: { children: ReactNode }) {
   );
 }
 
-/** Every decision, newest first. A replaced one is struck through, like a reschedule. */
 function History({ data }: { data: ApplicationDecision }) {
   if (data.decisions.length === 0) return null;
   return (

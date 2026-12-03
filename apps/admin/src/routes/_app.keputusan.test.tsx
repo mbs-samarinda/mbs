@@ -10,6 +10,8 @@ import {
   ME,
   ok,
   open,
+  rpc,
+  type Answer,
   SIGNED_IN,
   STAFF,
   stubApi,
@@ -73,14 +75,18 @@ const ACCEPTED = {
 } as const;
 
 /** Stubs the API and keeps every body sent to `decide`. */
-function serve(opened: ApplicationDecision, publishAt = opened.publishAt) {
+function serve(
+  opened: ApplicationDecision,
+  publishAt = opened.publishAt,
+  decided: Answer = ok({ published: false }),
+) {
   stubApi({
     [ACCOUNT]: SIGNED_IN,
     [ME]: STAFF,
     [DASHBOARD]: ok(EMPTY_DASHBOARD),
     "/api/rpc/staff/decisions/list": ok(board(publishAt)),
     "/api/rpc/staff/decisions/open": ok(opened),
-    "/api/rpc/staff/decisions/decide": ok({ published: false }),
+    "/api/rpc/staff/decisions/decide": decided,
   });
   const sent: unknown[] = [];
   const answer = globalThis.fetch;
@@ -140,6 +146,18 @@ describe("Keputusan", () => {
 
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ json: { decision: "ACCEPTED", publishNow: true } });
+  });
+
+  it("keeps the refusal on screen when a colleague decided first", async () => {
+    const sent = serve({ ...OPENED, decisions: [ACCEPTED] }, FUTURE, rpc(409, "CONFLICT"));
+    await openBoard();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Tidak diterima" }));
+    await userEvent.click(screen.getByRole("button", { name: "Simpan perubahan" }));
+
+    expect(await screen.findByText(/baru saja diubah panitia lain/)).toBeVisible();
+    expect(sent).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Simpan perubahan" })).toBeNull();
   });
 
   it("locks a published decision with the reason", async () => {

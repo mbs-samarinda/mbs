@@ -12,6 +12,7 @@ import { isSchoolKey, type SchoolKey } from "@mbs/school-config";
 import type { FastifyBaseLogger } from "fastify";
 
 import {
+  AlreadyHandledError,
   ConflictError,
   ForbiddenError,
   IllegalTransitionError,
@@ -161,22 +162,18 @@ export async function decide(
         },
       },
     ).catch(async (error: unknown) => {
-      if (
-        error instanceof IllegalTransitionError &&
-        (await hasPublished(tx, input.applicationId))
-      ) {
+      if (!(error instanceof IllegalTransitionError)) throw error;
+      if (await hasPublished(tx, input.applicationId)) {
         throw new PublishedError("This result was already published.");
       }
-      throw error;
+      throw new AlreadyHandledError("This application no longer waits for a decision.");
     });
 
     if (result.replayed) return { published: await hasPublished(tx, input.applicationId) };
-    if (due) await publishOne(tx, input.applicationId, outbox);
-    return { published: due };
+    return { published: due && (await publishOne(tx, input.applicationId, outbox)) };
   });
 }
 
-/** Writes the published event, the stage and the family's email together, or nothing. */
 async function publishOne(tx: Transaction, applicationId: string, outbox: OutboxSettings) {
   const locked = await lockDue(tx, applicationId);
   if (!locked?.decision) return false;
@@ -193,37 +190,48 @@ async function publishOne(tx: Transaction, applicationId: string, outbox: Outbox
 }
 
 const PUBLISH_BATCH = 100;
+const FAILED_REST_MS = 5 * 60_000;
 
 /**
  * Publishes every decided application whose cycle has reached its publish time.
  * Each application is its own transaction and leaves DECIDED when it commits,
  * so a second run finds nothing and a run that dies halfway is finished by the
- * next one. One failing application is logged and the rest still go out.
+ * next one. One that fails is logged and rests a few minutes, so it neither
+ * holds back the others nor fills the log on every tick.
  */
-export async function publishDueResults(
+export function createResultPublisher(
   db: Database,
   outbox: OutboxSettings,
   log: Pick<FastifyBaseLogger, "error">,
 ) {
-  let published = 0;
-  let after: string | null = null;
-  for (;;) {
-    // oxlint-disable-next-line eslint/no-await-in-loop
-    const due = await listDue(db, PUBLISH_BATCH, after);
-    for (const applicationId of due) {
-      try {
-        // oxlint-disable-next-line eslint/no-await-in-loop
-        if (await db.transaction((tx) => publishOne(tx, applicationId, outbox))) published += 1;
-      } catch (error) {
-        log.error(
-          { applicationId, errorClass: error instanceof Error ? error.name : typeof error },
-          "publishing a result failed",
-        );
+  const resting = new Map<string, number>();
+
+  return async (isStopped: () => boolean = () => false) => {
+    const now = Date.now();
+    for (const [id, until] of resting) if (until <= now) resting.delete(id);
+    let published = 0;
+    let after: string | null = null;
+    for (;;) {
+      // oxlint-disable-next-line eslint/no-await-in-loop
+      const due = await listDue(db, PUBLISH_BATCH, after);
+      for (const applicationId of due) {
+        if (isStopped()) return published;
+        if (resting.has(applicationId)) continue;
+        try {
+          // oxlint-disable-next-line eslint/no-await-in-loop
+          if (await db.transaction((tx) => publishOne(tx, applicationId, outbox))) published += 1;
+        } catch (error) {
+          resting.set(applicationId, now + FAILED_REST_MS);
+          log.error(
+            { applicationId, errorClass: error instanceof Error ? error.name : typeof error },
+            "publishing a result failed",
+          );
+        }
       }
+      if (due.length < PUBLISH_BATCH) return published;
+      after = due.at(-1)!;
     }
-    if (due.length < PUBLISH_BATCH) return published;
-    after = due.at(-1)!;
-  }
+  };
 }
 
 function schoolKeyOf({ schoolKey }: { schoolKey: string }): SchoolKey {

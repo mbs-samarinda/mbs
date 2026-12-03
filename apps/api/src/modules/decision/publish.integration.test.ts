@@ -5,8 +5,10 @@ import Fastify from "fastify";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  AlreadyHandledError,
   ConflictError,
   ForbiddenError,
+  NotFoundError,
   PublishedError,
   PublishTimePassedError,
 } from "../../errors.ts";
@@ -16,7 +18,7 @@ import { checkStatus } from "../application/status-check.ts";
 import type { StaffContext } from "../auth/authorization.ts";
 import { createFakeMailer } from "../notification/email.ts";
 import { createNotificationWorker } from "../notification/worker.ts";
-import { decide, listDecisionBoard, openDecision, publishDueResults } from "./service.ts";
+import { createResultPublisher, decide, listDecisionBoard, openDecision } from "./service.ts";
 
 const OUTBOX = { familyAppUrl: "http://localhost:5173" };
 const DAY = 86_400_000;
@@ -169,6 +171,8 @@ async function publishTimeIs(when: "past" | "future") {
     .where(eq(schema.admissionCycles.id, cycleId));
 }
 
+const publish = (on: Database = db) => createResultPublisher(on, OUTBOX, log)();
+
 async function stageOf(applicationId: string) {
   const [row] = await db
     .select({ stage: schema.applications.stage })
@@ -288,6 +292,28 @@ describe("deciding", () => {
     expect(board.rows.map((row) => row.applicationId)).toEqual([applicationId]);
   });
 
+  it("refuses a decision once the family withdrew, without blaming a colleague", async () => {
+    const { applicationId, userId } = await interviewed();
+    await decideAs(applicationId, "ACCEPTED");
+    await applyCommand(
+      db,
+      {
+        applicationId,
+        actor: { type: "FAMILY", userId },
+        command: "WITHDRAW",
+        payload: { payloadVersion: 1 },
+        expectedSeq: 7,
+        idempotencyKey: null,
+      },
+      OUTBOX,
+    );
+
+    await expect(decideAs(applicationId, "NOT_ACCEPTED", { replaces: "ACCEPTED" })).rejects.toThrow(
+      AlreadyHandledError,
+    );
+    await expect(openDecision(db, staff, applicationId)).rejects.toThrow(NotFoundError);
+  });
+
   it("counts the board per tab, and those still waiting for an interview", async () => {
     const [a, b, c] = [await interviewed(), await interviewed(), await interviewed()];
     await decideAs(a.applicationId, "ACCEPTED");
@@ -319,16 +345,16 @@ describe("publishing", () => {
     await decideAs(accepted.applicationId, "ACCEPTED");
     await decideAs(rejected.applicationId, "NOT_ACCEPTED");
 
-    expect(await publishDueResults(db, OUTBOX, log)).toBe(0);
+    expect(await publish()).toBe(0);
     await publishTimeIs("past");
-    expect(await publishDueResults(db, OUTBOX, log)).toBe(2);
+    expect(await publish()).toBe(2);
 
     expect(await stageOf(accepted.applicationId)).toBe("REREGISTRATION");
     expect(await stageOf(rejected.applicationId)).toBe("NOT_ACCEPTED");
     expect(await stageOf(undecided.applicationId)).toBe("INTERVIEWED");
     expect(await written()).toEqual({ events: 2, emails: 2 });
 
-    expect(await publishDueResults(db, OUTBOX, log)).toBe(0);
+    expect(await publish()).toBe(0);
     expect(await written()).toEqual({ events: 2, emails: 2 });
   });
 
@@ -343,21 +369,49 @@ describe("publishing", () => {
     }
     await publishTimeIs("past");
 
-    expect(await publishDueResults(dyingAfter(3), OUTBOX, log)).toBe(3);
+    expect(await publish(dyingAfter(3))).toBe(3);
     expect(await written()).toEqual({ events: 3, emails: 3 });
 
-    expect(await publishDueResults(db, OUTBOX, log)).toBe(3);
-    expect(await publishDueResults(db, OUTBOX, log)).toBe(0);
+    expect(await publish()).toBe(3);
+    expect(await publish()).toBe(0);
     expect(await written()).toEqual({ events: 6, emails: 6 });
     const stages = await Promise.all(all.map((child) => stageOf(child.applicationId)));
     expect(stages.filter((stage) => stage === "DECIDED")).toEqual([]);
+  });
+
+  it("rests an application that fails to publish instead of retrying it every tick", async () => {
+    const { applicationId } = await interviewed();
+    await decideAs(applicationId, "ACCEPTED");
+    await publishTimeIs("past");
+    const failures: unknown[] = [];
+    const run = createResultPublisher(dyingAfter(0), OUTBOX, {
+      error: (entry: unknown) => failures.push(entry),
+    });
+
+    expect(await run()).toBe(0);
+    expect(await run()).toBe(0);
+    expect(failures).toHaveLength(1);
+    expect(await stageOf(applicationId)).toBe("DECIDED");
+    expect(await publish()).toBe(1);
+  });
+
+  it("stops between applications once the worker is stopping", async () => {
+    for (let index = 0; index < 3; index += 1) {
+      // oxlint-disable-next-line eslint/no-await-in-loop
+      await decideAs((await interviewed()).applicationId, "ACCEPTED");
+    }
+    await publishTimeIs("past");
+    let checks = 0;
+
+    expect(await createResultPublisher(db, OUTBOX, log)(() => ++checks > 1)).toBe(1);
+    expect(await publish()).toBe(2);
   });
 
   it("locks a published decision with a plain refusal", async () => {
     const { applicationId } = await interviewed();
     await decideAs(applicationId, "ACCEPTED");
     await publishTimeIs("past");
-    await publishDueResults(db, OUTBOX, log);
+    await publish();
 
     await expect(
       decideAs(applicationId, "NOT_ACCEPTED", { replaces: "ACCEPTED", publishNow: true }),
@@ -402,7 +456,7 @@ describe("publishing", () => {
     await decideAs(accepted.applicationId, "ACCEPTED");
     await decideAs(rejected.applicationId, "NOT_ACCEPTED");
     await publishTimeIs("past");
-    await publishDueResults(db, OUTBOX, log);
+    await publish();
 
     const good = await loadFamilyApplication(db, accepted, accepted.applicationId);
     expect(good).toMatchObject({ stage: "REREGISTRATION", schoolMessage: ACCEPTED_TEXT });
@@ -422,7 +476,7 @@ describe("publishing", () => {
       mailer,
       log,
       codeMinutes: 5,
-      publishResults: () => publishDueResults(db, OUTBOX, log),
+      publishResults: createResultPublisher(db, OUTBOX, log),
     });
     try {
       await worker.poll();

@@ -177,6 +177,12 @@ export async function listBoard(
   return { rows: found, counts: totals, total, publishAt: current?.publishAt ?? null };
 }
 
+/** Optional documents are left out, so a child who sent every required one reads as complete. */
+const requiredDocuments = sql`from ${applicationDocumentRequirements}
+  where ${applicationDocumentRequirements.applicationId} = ${applications.id}
+    and ${applicationDocumentRequirements.stage} = 'REGISTRATION'
+    and ${applicationDocumentRequirements.required}`;
+
 export async function findForDecision(
   db: Reader,
   applicationId: string,
@@ -197,14 +203,11 @@ export async function findForDecision(
       interviewStartsAt: interviews.startsAt,
       interviewMode: interviews.mode,
       interviewerName: staffUsers.name,
-      documentsTotal: sql<number>`(
-        select count(*)::int from ${applicationDocumentRequirements}
-        where ${applicationDocumentRequirements.applicationId} = ${applications.id}
-          and ${applicationDocumentRequirements.stage} = 'REGISTRATION'
-      )`,
+      documentsTotal: sql<number>`(select count(*)::int ${requiredDocuments})`,
       documentsVerified: sql<number>`(
         select count(*)::int from (
-          select distinct on (${applicationDocuments.type}) ${documentReviews.decision} as decision
+          select distinct on (${applicationDocuments.type})
+            ${applicationDocuments.type} as type, ${documentReviews.decision} as decision
           from ${applicationDocuments}
           left join ${documentReviews} on ${documentReviews.documentId} = ${applicationDocuments.id}
           where ${applicationDocuments.applicationId} = ${applications.id}
@@ -212,6 +215,7 @@ export async function findForDecision(
           order by ${applicationDocuments.type}, ${applicationDocuments.createdAt} desc
         ) newest
         where newest.decision = 'VERIFIED'
+          and newest.type in (select ${applicationDocumentRequirements.type} ${requiredDocuments})
       )`,
       documentFixes: sql<number>`(
         select count(*)::int from ${documentReviews}
@@ -225,7 +229,7 @@ export async function findForDecision(
     .innerJoin(admissionCycles, eq(admissionCycles.id, applications.admissionCycleId))
     .leftJoin(interviews, sql`${interviews.id} = ${attended}`)
     .leftJoin(staffUsers, eq(staffUsers.id, interviews.interviewerStaffId))
-    .where(and(eq(applications.id, applicationId), inCommitteeScope(schoolKeys)));
+    .where(and(eq(applications.id, applicationId), inCommitteeScope(schoolKeys), onBoard));
   return found ?? null;
 }
 
