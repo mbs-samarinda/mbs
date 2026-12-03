@@ -61,7 +61,8 @@ const TABS: Record<Exclude<InterviewTab, "WAITING">, { where: SQL; order: SQL[] 
   },
   DONE: {
     where: sql`${interviewOutcomes.id} is not null`,
-    order: [desc(interviewOutcomes.createdAt), desc(interviews.id)],
+    // By the interview's own time, so the desk can group it by day.
+    order: [desc(interviews.startsAt), desc(interviews.id)],
   },
 };
 
@@ -220,14 +221,6 @@ export async function listInterviewers(db: Reader, schoolKeys: readonly SchoolKe
     .innerJoin(schools, eq(schools.id, staffSchoolAccess.schoolId))
     .where(and(eq(staffUsers.isActive, true), inArray(schools.key, [...schoolKeys])))
     .orderBy(asc(staffUsers.name), asc(staffUsers.id));
-}
-
-export async function isActiveStaff(db: Reader, staffId: string) {
-  const [found] = await db
-    .select({ id: staffUsers.id })
-    .from(staffUsers)
-    .where(and(eq(staffUsers.id, staffId), eq(staffUsers.isActive, true)));
-  return found !== undefined;
 }
 
 /**

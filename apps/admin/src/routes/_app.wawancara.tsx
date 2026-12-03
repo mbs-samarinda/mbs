@@ -758,8 +758,8 @@ function ScheduleForm({
   );
 
   const list = interviewers.data ?? [];
-  const interviewerId =
-    chosen ?? (list.some((each) => each.id === self) ? self : (list[0]?.id ?? ""));
+  const offered = (id: string | null) => id !== null && list.some((each) => each.id === id);
+  const interviewerId = offered(chosen) ? chosen! : offered(self) ? self : (list[0]?.id ?? "");
   const interviewerName = list.find((each) => each.id === interviewerId)?.name ?? "Pewawancara ini";
   const start = fromWita(when.day, when.time);
   const busy = useQuery({
@@ -817,7 +817,7 @@ function ScheduleForm({
                 ? "Jadwal tersimpan. Keluarga sudah dikirimi email."
                 : `${formatCount(result.scheduled)} jadwal tersimpan. Tiap keluarga sudah dikirimi email.`,
               result.skipped > 0 &&
-                `${formatCount(result.skipped)} dilewati karena sudah dijadwalkan staf lain.`,
+                `${formatCount(result.skipped)} dilewati karena sudah tidak menunggu jadwal.`,
             ]
               .filter(Boolean)
               .join(" "),
@@ -828,6 +828,12 @@ function ScheduleForm({
         const data: unknown = error.data;
         const wantsLink =
           typeof data === "object" && data !== null && "field" in data && data.field === "link";
+        // The family changed its mode after this list loaded, so the field may not be on screen yet.
+        if (wantsLink ? online.length === 0 : offline.length === 0) {
+          void invalidate();
+          setErrors({ form: "Cara wawancara keluarga baru saja berubah. Periksa lagi isiannya." });
+          return;
+        }
         setErrors(wantsLink ? { link: LINK_MISSING } : { place: PLACE_MISSING });
         return;
       }
@@ -907,7 +913,10 @@ function ScheduleForm({
             <NativeSelect
               className="w-full"
               value={String(gap)}
-              onChange={(event) => setGap(Number(event.target.value))}
+              onChange={(event) => {
+                setGap(Number(event.target.value));
+                setServerClashes(null);
+              }}
             >
               {GAPS.map((minutes) => (
                 <NativeSelectOption key={minutes} value={String(minutes)}>
@@ -1065,15 +1074,24 @@ function RecordForm({
 }) {
   const invalidate = useInvalidateInterviews();
   const [message, setMessage] = useState("");
-  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  // One key per answer, so a retry of Hadir is never read as a change to Tidak hadir.
+  const [keys] = useState(() => ({
+    ATTENDED: crypto.randomUUID(),
+    NO_SHOW: crypto.randomUUID(),
+  }));
   const record = useMutation({
     mutationFn: (outcome: InterviewOutcome) =>
       api.staff.interviews.recordOutcome({
         interviewId: interview.id,
         outcome,
         ...(message.trim() ? { message: message.trim() } : {}),
-        idempotencyKey,
+        idempotencyKey: keys[outcome],
       }),
+    onError: (error) => {
+      if (error instanceof ORPCError && ["ALREADY_HANDLED", "CONFLICT"].includes(error.code)) {
+        void invalidate();
+      }
+    },
     onSuccess: async (_, outcome) => {
       await invalidate();
       onDone(
@@ -1104,7 +1122,8 @@ function RecordForm({
       </Field>
       {record.isError && (
         <p role="alert" className="text-sm text-destructive">
-          {record.error instanceof ORPCError && record.error.code === "ALREADY_HANDLED"
+          {record.error instanceof ORPCError &&
+          ["ALREADY_HANDLED", "CONFLICT"].includes(record.error.code)
             ? "Wawancara ini sudah dicatat atau jadwalnya sudah diubah staf lain."
             : "Belum tercatat. Coba lagi."}
         </p>

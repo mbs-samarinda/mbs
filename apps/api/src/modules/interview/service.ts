@@ -37,7 +37,6 @@ import {
   findLiveInterviewId,
   insertInterviews,
   insertOutcome,
-  isActiveStaff,
   listBusy,
   listDesk,
   listInterviewers,
@@ -187,8 +186,16 @@ function whereFor(mode: InterviewMode, input: Where) {
   return { place: input.place, link: null };
 }
 
-async function refuseUnknownInterviewer(db: Database | Transaction, staffId: string) {
-  if (!(await isActiveStaff(db, staffId))) throw new NotFoundError("No such interviewer.");
+/** Only someone the screen could have offered. */
+async function refuseUnknownInterviewer(
+  db: Database | Transaction,
+  staff: StaffContext,
+  staffId: string,
+) {
+  const offered = await listInterviewers(db, staff.schoolKeys);
+  if (!offered.some((each) => each.id === staffId)) {
+    throw new NotFoundError("No such interviewer.");
+  }
 }
 
 /**
@@ -208,7 +215,7 @@ export async function scheduleInterviews(
   const start = instant(input.date, input.time);
 
   return db.transaction(async (tx) => {
-    await refuseUnknownInterviewer(tx, input.interviewerStaffId);
+    await refuseUnknownInterviewer(tx, staff, input.interviewerStaffId);
     const locked = new Map(
       (await lockForScheduling(tx, ids, staff.schoolKeys)).map((row) => [row.id, row]),
     );
@@ -338,7 +345,7 @@ export async function rescheduleInterview(
   const found = await findInterviewForStaff(db, input.interviewId, staff.schoolKeys);
   if (!found) throw new NotFoundError("No such interview.");
   if (staff.role === "PRINCIPAL") throw new ForbiddenError("Not allowed.");
-  await refuseUnknownInterviewer(db, input.interviewerStaffId);
+  await refuseUnknownInterviewer(db, staff, input.interviewerStaffId);
 
   const { interview } = found;
   const where = whereFor(interview.mode, input);

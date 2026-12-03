@@ -222,7 +222,7 @@ export const contract = {
       open: oc.input(z.object({ applicationId: z.uuid() })).output(ApplicationInterviews),
       /** Active staff who cover at least one of the caller's schools. */
       interviewers: oc.output(z.array(Interviewer)),
-      /** One interviewer's other times that day, oldest first. */
+      /** One interviewer's times that day, and half an hour either side of it, oldest first. */
       busy: oc.input(BusyInput).output(z.array(BusySlot)),
       schedule: oc
         .input(ScheduleInterviewsInput)

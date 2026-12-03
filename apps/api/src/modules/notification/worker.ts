@@ -82,9 +82,9 @@ export function createNotificationWorker(options: WorkerOptions) {
       return;
     }
 
-    const attachments = await attachmentsFor(db, row);
     let responseCode: string | null;
     try {
+      const attachments = await attachmentsFor(db, row);
       ({ responseCode } = await mailer.send({
         id: row.id,
         to: row.recipient,

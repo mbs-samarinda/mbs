@@ -3,7 +3,12 @@ import { and, eq, sql } from "drizzle-orm";
 import Fastify from "fastify";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
-import { AlreadyHandledError, ForbiddenError, MissingWhereError } from "../../errors.ts";
+import {
+  AlreadyHandledError,
+  ForbiddenError,
+  MissingWhereError,
+  NotFoundError,
+} from "../../errors.ts";
 import { resetTables } from "../../test/reset.ts";
 import {
   addNote,
@@ -33,6 +38,7 @@ const staff: StaffContext = {
 };
 const interviewer = { id: "00000000-0000-0000-0000-0000000000bb", name: "Hanafi Lubis" };
 const principal: StaffContext = { ...staff, role: "PRINCIPAL" };
+const outsider = { id: "00000000-0000-0000-0000-0000000000cc", name: "Guru SMA" };
 
 function day(days = 0) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar" }).format(
@@ -73,7 +79,17 @@ beforeEach(async () => {
   await db.insert(schema.staffUsers).values([
     { id: staff.id, name: staff.name, role: "STAFF" },
     { id: interviewer.id, name: interviewer.name, role: "STAFF" },
+    { id: outsider.id, name: outsider.name, role: "STAFF" },
   ]);
+  const schools = new Map(
+    (await db.select().from(schema.schools)).map((school) => [school.key, school.id]),
+  );
+  await db
+    .insert(schema.staffSchoolAccess)
+    .values([
+      ...[staff.id, interviewer.id].map((staffId) => ({ staffId, schoolId: schools.get("smp")! })),
+      { staffId: outsider.id, schoolId: schools.get("sma")! },
+    ]);
   const [cycle] = await db
     .insert(schema.admissionCycles)
     .values({
@@ -322,6 +338,27 @@ describe("scheduling", () => {
       .where(eq(schema.notifications.templateKey, "interview-scheduled"));
     expect(emails?.n).toBe(100);
   }, 120_000);
+
+  it("refuses an interviewer who shares no school with the caller", async () => {
+    const id = await readyForInterview();
+    await expect(
+      interview.scheduleInterviews(
+        db,
+        { ...staff, schoolKeys: ["smp"] },
+        {
+          applicationIds: [id],
+          date: day(1),
+          time: "08:00",
+          gapMinutes: 30,
+          interviewerStaffId: outsider.id,
+          place: "Ruang tamu",
+          confirmClashes: false,
+        },
+        {},
+        OUTBOX,
+      ),
+    ).rejects.toBeInstanceOf(NotFoundError);
+  });
 
   it("refuses a principal", async () => {
     const id = await readyForInterview();
