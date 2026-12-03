@@ -6,6 +6,7 @@ import type { FastifyBaseLogger } from "fastify";
 
 import { SendError, SMTP_TIMEOUT_MS, type Mailer, type OutgoingEmail } from "./email.ts";
 import {
+  attachmentsFor,
   claimNext,
   failAbandonedCodes,
   insertSignInCodeNotification,
@@ -81,9 +82,15 @@ export function createNotificationWorker(options: WorkerOptions) {
       return;
     }
 
+    const attachments = await attachmentsFor(db, row);
     let responseCode: string | null;
     try {
-      ({ responseCode } = await mailer.send({ id: row.id, to: row.recipient, ...email }));
+      ({ responseCode } = await mailer.send({
+        id: row.id,
+        to: row.recipient,
+        ...email,
+        ...(attachments.length > 0 && { attachments }),
+      }));
     } catch (error) {
       const failure = error instanceof SendError ? error : new SendError("Unknown", null);
       const retryAt = retryTime(row);

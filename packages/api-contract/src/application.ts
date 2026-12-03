@@ -62,10 +62,15 @@ export const COMMAND_PAYLOADS = {
   VERIFY_DOCUMENTS: z.object(v1),
   ADVANCE_TO_INTERVIEW: z.object(v1),
   STOP_AT_SCREENING: z.object({ ...v1, reason: Reason }),
-  SCHEDULE_INTERVIEW: z.object(v1),
-  RESCHEDULE_INTERVIEW: z.object({ ...v1, reason: Reason.optional() }),
-  RECORD_ATTENDED: z.object(v1),
-  RECORD_NO_SHOW: z.object(v1),
+  // Optional only so rows written before P9 still parse. Every new one has it.
+  SCHEDULE_INTERVIEW: z.object({ ...v1, interviewId: z.uuid().optional() }),
+  RESCHEDULE_INTERVIEW: z.object({
+    ...v1,
+    reason: Reason.optional(),
+    interviewId: z.uuid().optional(),
+  }),
+  RECORD_ATTENDED: z.object({ ...v1, message: Reason.optional() }),
+  RECORD_NO_SHOW: z.object({ ...v1, message: Reason.optional() }),
   DECIDE: z.object({ ...v1, decision: z.enum(["ACCEPTED", "NOT_ACCEPTED"]) }),
   PUBLISH_ACCEPTED: z.object(v1),
   PUBLISH_NOT_ACCEPTED: z.object(v1),
@@ -99,7 +104,7 @@ export const FamilyEvent = z.object({
   command: FamilyCommand,
   at: z.iso.datetime(),
   actor: ActorType,
-  /** The committee's reason, when the family is meant to read it. */
+  /** The committee's reason or message, when the family is meant to read it. */
   reason: z.string().nullable(),
 });
 export type FamilyEvent = z.infer<typeof FamilyEvent>;
@@ -113,6 +118,18 @@ export const FamilyApplicationSummary = z.object({
 });
 export type FamilyApplicationSummary = z.infer<typeof FamilyApplicationSummary>;
 
+/** Never the committee's notes: only what the family needs to turn up. */
+export const FamilyInterview = z.object({
+  startsAt: z.iso.datetime(),
+  mode: InterviewMode,
+  place: z.string().nullable(),
+  link: z.string().nullable(),
+  message: z.string().nullable(),
+  /** The calendar file the email carried, so saving it again moves the same entry. */
+  calendar: z.string(),
+});
+export type FamilyInterview = z.infer<typeof FamilyInterview>;
+
 export const FamilyApplication = FamilyApplicationSummary.extend({
   registrationFee: z.int().nonnegative(),
   /** The registration documents promised when the family submitted. */
@@ -120,6 +137,8 @@ export const FamilyApplication = FamilyApplicationSummary.extend({
   /** Null until the family picks one, which it does while uploading documents. */
   interviewMode: InterviewMode.nullable(),
   resultPublishAt: z.iso.datetime(),
+  /** Set while an interview time is waiting for the family. */
+  interview: FamilyInterview.nullable(),
   /** Oldest first. */
   events: z.array(FamilyEvent),
 });

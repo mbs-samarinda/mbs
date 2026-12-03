@@ -41,6 +41,19 @@ import {
   WaitingApplicationPage,
 } from "./document.ts";
 import {
+  ApplicationInterviews,
+  BusyInput,
+  BusySlot,
+  Interviewer,
+  InterviewDeskPage,
+  ListInterviewsInput,
+  MissingWhere,
+  RecordOutcomeInput,
+  RescheduleInterviewInput,
+  ScheduleInterviewsInput,
+  ScheduleResult,
+} from "./interview.ts";
+import {
   BeginUploadInput,
   DecideProofInput,
   ListWaitingProofsInput,
@@ -70,6 +83,7 @@ export * from "./application.ts";
 export * from "./committee.ts";
 export * from "./cycle-setup.ts";
 export * from "./document.ts";
+export * from "./interview.ts";
 export * from "./payment.ts";
 export * from "./schemas.ts";
 
@@ -196,6 +210,33 @@ export const contract = {
         .errors({ ALREADY_HANDLED: { status: 409 }, CONFLICT: { status: 409 } }),
       screen: oc
         .input(ScreenApplicationInput)
+        .output(z.void())
+        .errors({ ALREADY_HANDLED: { status: 409 }, CONFLICT: { status: 409 } }),
+    },
+    /**
+     * A clash is a warning, not a refusal: scheduling answers with the clashes
+     * until the request says the staff member saw them.
+     */
+    interviews: {
+      list: oc.input(ListInterviewsInput).output(InterviewDeskPage),
+      open: oc.input(z.object({ applicationId: z.uuid() })).output(ApplicationInterviews),
+      /** Active staff who cover at least one of the caller's schools. */
+      interviewers: oc.output(z.array(Interviewer)),
+      /** One interviewer's other times that day, oldest first. */
+      busy: oc.input(BusyInput).output(z.array(BusySlot)),
+      schedule: oc
+        .input(ScheduleInterviewsInput)
+        .output(ScheduleResult)
+        .errors({ NEEDS_WHERE: { status: 409, data: MissingWhere } }),
+      reschedule: oc
+        .input(RescheduleInterviewInput)
+        .output(ScheduleResult)
+        .errors({
+          NEEDS_WHERE: { status: 409, data: MissingWhere },
+          ALREADY_HANDLED: { status: 409 },
+        }),
+      recordOutcome: oc
+        .input(RecordOutcomeInput)
         .output(z.void())
         .errors({ ALREADY_HANDLED: { status: 409 }, CONFLICT: { status: 409 } }),
     },

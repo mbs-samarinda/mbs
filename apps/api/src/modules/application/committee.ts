@@ -234,7 +234,14 @@ function eventFields(event: {
     command: event.command,
     actor: eventActor(event.actorType, event.staffName, event.guardianName),
     at: event.createdAt.toISOString(),
-    text: "note" in payload ? payload.note : "reason" in payload ? (payload.reason ?? null) : null,
+    text:
+      "note" in payload
+        ? payload.note
+        : "reason" in payload
+          ? (payload.reason ?? null)
+          : "message" in payload
+            ? (payload.message ?? null)
+            : null,
     decision: "decision" in payload ? payload.decision : null,
   };
 }

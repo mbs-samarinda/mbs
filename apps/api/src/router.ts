@@ -30,6 +30,15 @@ import {
   submitDocumentsProcedure,
 } from "./modules/document/procedures.ts";
 import {
+  listBusyProcedure,
+  listInterviewersProcedure,
+  listInterviewsProcedure,
+  openInterviewsProcedure,
+  recordOutcomeProcedure,
+  rescheduleInterviewProcedure,
+  scheduleInterviewsProcedure,
+} from "./modules/interview/procedures.ts";
+import {
   beginProofUploadProcedure,
   decideProofProcedure,
   getPaymentPageProcedure,
@@ -94,6 +103,15 @@ export const router = {
       open: openApplicationDocumentsProcedure,
       sendResult: sendDocumentResultProcedure,
       screen: screenApplicationProcedure,
+    },
+    interviews: {
+      list: listInterviewsProcedure,
+      open: openInterviewsProcedure,
+      interviewers: listInterviewersProcedure,
+      busy: listBusyProcedure,
+      schedule: scheduleInterviewsProcedure,
+      reschedule: rescheduleInterviewProcedure,
+      recordOutcome: recordOutcomeProcedure,
     },
   },
   admin: {

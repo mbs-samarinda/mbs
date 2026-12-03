@@ -1,4 +1,5 @@
 import { SCHOOLS, SIGN_IN_CODE_TEMPLATE, type SchoolKey } from "@mbs/school-config";
+import { formatDayOfWeek, formatTime } from "@mbs/school-config/format";
 
 import type { NotificationKey } from "../application/stages.ts";
 
@@ -11,6 +12,16 @@ export type EventMailInput = {
   registrationNumber: string;
   reason: string | null;
   appUrl: string;
+  /** Only on the emails that give an interview time. */
+  interview: InterviewMail | null;
+};
+
+export type InterviewMail = {
+  startsAt: string;
+  mode: "OFFLINE" | "ONLINE";
+  place: string | null;
+  link: string | null;
+  message: string | null;
 };
 
 export type SignInCodeInput = { code: string; minutes: number };
@@ -23,19 +34,20 @@ export type RenderedEmail = { subject: string; text: string; html: string };
 
 type Template<I> = { version: number; render: (input: I) => RenderedEmail };
 
-type EventCopy = { subject: string; happened: string; next: string };
+type EventCopy = { subject: string; happened: string; details?: string[]; next: string };
 
 function eventTemplate(version: number, copy: (input: EventMailInput) => EventCopy) {
   return {
     version,
     render: (input: EventMailInput) => {
-      const { subject, happened, next } = copy(input);
+      const { subject, happened, details = [], next } = copy(input);
       const school = schoolName(input.schoolKey);
       return layout({
         subject: `${subject} (${input.registrationNumber})`,
         greeting: `Halo, orang tua/wali ${input.childName}.`,
         paragraphs: [
           happened,
+          ...details,
           ...(input.reason ? [`Catatan dari panitia: ${input.reason}`] : []),
           next,
           `Nomor pendaftaran: ${input.registrationNumber}`,
@@ -95,15 +107,19 @@ export const TEMPLATES: { [K in TemplateKey]: Template<TemplateInput<K>> } = {
     happened: `Mohon maaf, pendaftaran ${childName} tidak lanjut ke tahap wawancara.`,
     next: `Kalau ada yang ingin kamu tanyakan, hubungi panitia PPDB ${schoolName(schoolKey)}.`,
   })),
-  "interview-scheduled": eventTemplate(1, ({ childName }) => ({
+  // Version 2: the time, the place or link and the calendar file are in the
+  // email itself, not only on the page.
+  "interview-scheduled": eventTemplate(2, ({ childName, interview }) => ({
     subject: "Jadwal wawancara sudah dibuat",
     happened: `Jadwal wawancara ${childName} sudah dibuat.`,
-    next: "Kamu bisa melihat jadwal lengkapnya di halaman pendaftaran.",
+    details: interviewLines(interview),
+    next: "Buka berkas kalender di lampiran untuk menyimpan jadwalnya. Kalau kamu berhalangan, hubungi panitia sebelum harinya.",
   })),
-  "interview-rescheduled": eventTemplate(1, ({ childName }) => ({
+  "interview-rescheduled": eventTemplate(2, ({ childName, interview }) => ({
     subject: "Jadwal wawancara berubah",
-    happened: `Jadwal wawancara ${childName} berubah.`,
-    next: "Kamu bisa melihat jadwal barunya di halaman pendaftaran.",
+    happened: `Jadwal wawancara ${childName} berubah. Ini jadwal yang baru.`,
+    details: interviewLines(interview),
+    next: "Buka berkas kalender di lampiran supaya jadwal di kalender kamu ikut pindah. Kalau kamu berhalangan, hubungi panitia sebelum harinya.",
   })),
   "interview-attended": eventTemplate(1, ({ childName }) => ({
     subject: "Wawancara sudah selesai",
@@ -161,6 +177,18 @@ export const TEMPLATES: { [K in TemplateKey]: Template<TemplateInput<K>> } = {
       }),
   },
 };
+
+function interviewLines(interview: InterviewMail | null) {
+  if (!interview) return [];
+  const online = interview.mode === "ONLINE";
+  return [
+    `Hari: ${formatDayOfWeek(interview.startsAt)}`,
+    `Jam: ${formatTime(interview.startsAt)}`,
+    `Cara: ${online ? "daring, lewat video call" : "datang ke sekolah"}`,
+    online ? `Tautan: ${interview.link}` : `Tempat: ${interview.place}`,
+    ...(interview.message ? [interview.message] : []),
+  ];
+}
 
 function schoolName(key: SchoolKey) {
   return SCHOOLS.find((school) => school.key === key)!.name;

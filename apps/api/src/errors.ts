@@ -47,6 +47,7 @@ export class ConflictError extends Error {
     | "LAST_ADMINISTRATOR"
     | "UPLOAD_INCOMPLETE"
     | "INCOMPLETE"
+    | "NEEDS_WHERE"
     | "ALREADY_HANDLED" = "CONFLICT";
   /** What the screen needs to explain the refusal, in the shape the contract declares. */
   readonly data: unknown = undefined;
@@ -86,6 +87,17 @@ export class UploadIncompleteError extends ConflictError {
 
 export class AlreadyHandledError extends ConflictError {
   override readonly code = "ALREADY_HANDLED";
+}
+
+/** A tatap muka interview needs a place and a daring one a link. */
+export class MissingWhereError extends ConflictError {
+  override readonly code = "NEEDS_WHERE";
+  override readonly data: { field: "place" | "link" };
+
+  constructor(field: "place" | "link") {
+    super(`An interview of this mode needs a ${field}.`);
+    this.data = { field };
+  }
 }
 
 export class IllegalTransitionError extends ConflictError {}

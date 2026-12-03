@@ -12,6 +12,7 @@ const input = {
   registrationNumber: "SMP-0042",
   reason: "Foto buram & terpotong.",
   appUrl: "https://admission.mbss.sch.id",
+  interview: null,
 } as const;
 
 const eventKeys = [
@@ -40,6 +41,26 @@ describe("email templates", () => {
     expect(mail.text).not.toMatch(/insya|alhamdulillah|assalamu/i);
   });
 
+  it("gives the interview time in Samarinda, and the place or the link", () => {
+    const at = { startsAt: "2026-12-03T00:30:00.000Z", message: "Bawa kartu keluarga asli." };
+    const offline = TEMPLATES["interview-scheduled"].render({
+      ...input,
+      interview: { ...at, mode: "OFFLINE", place: "Ruang tamu, Gedung A", link: null },
+    });
+    expect(offline.text).toContain("Hari: Kamis, 3 Desember 2026");
+    expect(offline.text).toContain("Jam: 08.30 WITA");
+    expect(offline.text).toContain("Tempat: Ruang tamu, Gedung A");
+    expect(offline.text).toContain("Bawa kartu keluarga asli.");
+
+    const online = TEMPLATES["interview-rescheduled"].render({
+      ...input,
+      interview: { ...at, mode: "ONLINE", place: null, link: "https://meet.example.id/a" },
+    });
+    expect(online.text).toContain("berubah");
+    expect(online.text).toContain("Tautan: https://meet.example.id/a");
+    expect(online.text).not.toContain("Tempat:");
+  });
+
   it("puts the code in the sign-in email and says how long it works", () => {
     const mail = TEMPLATES[SIGN_IN_CODE_TEMPLATE].render({ code: "482913", minutes: 5 });
     expect(mail.subject).toContain("482913");
@@ -59,8 +80,8 @@ const PINNED: { [K in TemplateKey]: { version: number; hash: string } } = {
   "documents-verified": { version: 1, hash: "a8e7cd6f0a4f78a8" },
   "advanced-to-interview": { version: 2, hash: "ab20d3d490444685" },
   "stopped-at-screening": { version: 1, hash: "e90078fa6a092421" },
-  "interview-scheduled": { version: 1, hash: "2ad503cf653cf032" },
-  "interview-rescheduled": { version: 1, hash: "93c82cc6ad88fca5" },
+  "interview-scheduled": { version: 2, hash: "48c21633e103463c" },
+  "interview-rescheduled": { version: 2, hash: "2734020403a14cfc" },
   "interview-attended": { version: 1, hash: "29056541baa0f17e" },
   "interview-missed": { version: 1, hash: "a102b1aade18141c" },
   "result-accepted": { version: 2, hash: "301e6e40d7f5ca71" },
