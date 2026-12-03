@@ -24,9 +24,11 @@ import {
   AlreadyHandledError,
   ForbiddenError,
   IllegalTransitionError,
+  InThePastError,
   isUniqueViolation,
   MissingWhereError,
   NotFoundError,
+  NotStartedError,
 } from "../../errors.ts";
 import { runCommand, type RequestMeta } from "../application/service.ts";
 import { transition } from "../application/stages.ts";
@@ -107,8 +109,12 @@ export async function openInterviews(
   };
 }
 
-export function listInterviewersFor(db: Database, staff: StaffContext) {
-  return listInterviewers(db, staff.schoolKeys);
+export async function listInterviewersFor(db: Database, staff: StaffContext) {
+  const rows = await listInterviewers(db, staff.schoolKeys);
+  return rows.map((row) => ({
+    ...row,
+    schoolKeys: row.schoolKeys.map((schoolKey) => schoolKeyOf({ schoolKey })),
+  }));
 }
 
 export async function listBusyTimes(
@@ -116,6 +122,7 @@ export async function listBusyTimes(
   staff: StaffContext,
   input: BusyInput,
 ): Promise<BusySlot[]> {
+  await refuseUnknownInterviewer(db, staff, input.interviewerStaffId, []);
   const rows = await listBusy(db, {
     interviewerStaffId: input.interviewerStaffId,
     from: instant(input.date, "00:00"),
@@ -199,11 +206,17 @@ async function refuseUnknownInterviewer(
   db: Database | Transaction,
   staff: StaffContext,
   staffId: string,
+  childSchools: readonly string[],
 ) {
   const offered = await listInterviewers(db, staff.schoolKeys);
-  if (!offered.some((each) => each.id === staffId)) {
+  const found = offered.find((each) => each.id === staffId);
+  if (!found || !childSchools.every((key) => found.schoolKeys.includes(key))) {
     throw new NotFoundError("No such interviewer.");
   }
+}
+
+function refuseThePast(at: Date) {
+  if (at.getTime() < Date.now()) throw new InThePastError("That time has already passed.");
 }
 
 /**
@@ -221,29 +234,36 @@ export async function scheduleInterviews(
   if (staff.role === "PRINCIPAL") throw new ForbiddenError("Not allowed.");
   const ids = [...new Set(input.applicationIds)];
   const start = instant(input.date, input.time);
+  refuseThePast(start);
 
   return db.transaction(async (tx) => {
-    await refuseUnknownInterviewer(tx, staff, input.interviewerStaffId);
     const locked = new Map(
       (await lockForScheduling(tx, ids, staff.schoolKeys)).map((row) => [row.id, row]),
     );
-    const ready = ids.flatMap((id) => {
+    const ready = ids.flatMap((id, position) => {
       const application = locked.get(id);
       if (!application) return [];
       const result = transition(application.stage, "SCHEDULE_INTERVIEW", "STAFF");
-      return result.ok ? [{ application, result }] : [];
+      return result.ok ? [{ application, result, position }] : [];
     });
-    const skipped = ids.length - ready.length;
+    await refuseUnknownInterviewer(
+      tx,
+      staff,
+      input.interviewerStaffId,
+      ready.map(({ application }) => application.schoolKey),
+    );
+    const scheduling = new Set(ready.map(({ application }) => application.id));
+    const skipped = ids.filter((id) => !scheduling.has(id));
     if (ready.length === 0) return { saved: true, scheduled: 0, skipped };
 
-    const planned = ready.map(({ application, result }, index) => {
+    const planned = ready.map(({ application, result, position }) => {
       const mode = application.interviewMode ?? "OFFLINE";
       return {
         application,
         result,
         id: randomUUID(),
         mode,
-        at: new Date(start.getTime() + index * input.gapMinutes * MINUTE),
+        at: new Date(start.getTime() + position * input.gapMinutes * MINUTE),
         ...whereFor(mode, input),
       };
     });
@@ -353,11 +373,12 @@ export async function rescheduleInterview(
   const found = await findInterviewForStaff(db, input.interviewId, staff.schoolKeys);
   if (!found) throw new NotFoundError("No such interview.");
   if (staff.role === "PRINCIPAL") throw new ForbiddenError("Not allowed.");
-  await refuseUnknownInterviewer(db, staff, input.interviewerStaffId);
+  await refuseUnknownInterviewer(db, staff, input.interviewerStaffId, [found.schoolKey]);
 
   const { interview } = found;
   const where = whereFor(interview.mode, input);
   const at = instant(input.date, input.time);
+  refuseThePast(at);
   const clashes = await findClashes(db, staff, input.interviewerStaffId, [
     { applicationId: interview.applicationId, at, childName: "" },
   ]);
@@ -401,7 +422,7 @@ export async function rescheduleInterview(
       },
     ),
   );
-  return { saved: true, scheduled: 1, skipped: 0 };
+  return { saved: true, scheduled: 1, skipped: [] };
 }
 
 export async function recordOutcome(
@@ -413,6 +434,9 @@ export async function recordOutcome(
 ) {
   const found = await findInterviewForStaff(db, input.interviewId, staff.schoolKeys);
   if (!found) throw new NotFoundError("No such interview.");
+  if (found.interview.startsAt.getTime() > Date.now()) {
+    throw new NotStartedError("The interview has not started yet.");
+  }
   const command = input.outcome === "ATTENDED" ? "RECORD_ATTENDED" : "RECORD_NO_SHOW";
   const payload = COMMAND_PAYLOADS[command].parse({
     payloadVersion: 1,

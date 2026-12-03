@@ -10,18 +10,20 @@ export function DateTime({
   label,
   hint,
   error,
+  earliestDay,
   value,
   onChange,
 }: {
   label: string;
   hint?: string | undefined;
   error?: string | undefined;
+  earliestDay?: string | undefined;
   value: { day: string; time: string };
   onChange: (value: { day: string; time: string }) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [year, month, date] = value.day.split("-").map(Number);
-  const selected = year && month && date ? new Date(year, month - 1, date) : undefined;
+  const selected = localDay(value.day);
+  const earliest = earliestDay === undefined ? undefined : localDay(earliestDay);
   return (
     <div className="grid min-w-0 content-start gap-1.5 text-sm">
       <span className="font-medium">{label}</span>
@@ -47,6 +49,7 @@ export function DateTime({
               mode="single"
               {...(selected ? { selected, defaultMonth: selected } : {})}
               weekStartsOn={1}
+              {...(earliest ? { disabled: { before: earliest } } : {})}
               formatters={CALENDAR_WORDS}
               labels={CALENDAR_LABELS}
               onSelect={(day) => {
@@ -77,6 +80,11 @@ export function DateTime({
       )}
     </div>
   );
+}
+
+function localDay(day: string) {
+  const [year, month, date] = day.split("-").map(Number);
+  return year && month && date ? new Date(year, month - 1, date) : undefined;
 }
 
 const pad = (number: number) => String(number).padStart(2, "0");

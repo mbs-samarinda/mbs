@@ -48,6 +48,8 @@ export class ConflictError extends Error {
     | "UPLOAD_INCOMPLETE"
     | "INCOMPLETE"
     | "NEEDS_WHERE"
+    | "IN_THE_PAST"
+    | "NOT_STARTED"
     | "ALREADY_HANDLED" = "CONFLICT";
   /** What the screen needs to explain the refusal, in the shape the contract declares. */
   readonly data: unknown = undefined;
@@ -97,6 +99,14 @@ export class MissingWhereError extends ConflictError {
     super(`An interview of this mode needs a ${field}.`);
     this.data = { field };
   }
+}
+
+export class InThePastError extends ConflictError {
+  override readonly code = "IN_THE_PAST";
+}
+
+export class NotStartedError extends ConflictError {
+  override readonly code = "NOT_STARTED";
 }
 
 export class IllegalTransitionError extends ConflictError {}

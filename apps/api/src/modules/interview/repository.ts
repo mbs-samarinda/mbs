@@ -215,11 +215,16 @@ export async function listNotesOf(db: Reader, applicationId: string) {
 
 export async function listInterviewers(db: Reader, schoolKeys: readonly SchoolKey[]) {
   return db
-    .selectDistinct({ id: staffUsers.id, name: staffUsers.name })
+    .select({
+      id: staffUsers.id,
+      name: staffUsers.name,
+      schoolKeys: sql<string[]>`array_agg(distinct ${schools.key} order by ${schools.key})`,
+    })
     .from(staffUsers)
     .innerJoin(staffSchoolAccess, eq(staffSchoolAccess.staffId, staffUsers.id))
     .innerJoin(schools, eq(schools.id, staffSchoolAccess.schoolId))
     .where(and(eq(staffUsers.isActive, true), inArray(schools.key, [...schoolKeys])))
+    .groupBy(staffUsers.id)
     .orderBy(asc(staffUsers.name), asc(staffUsers.id));
 }
 

@@ -10,6 +10,7 @@ import {
   type InterviewOutcome,
   type InterviewRecord,
   type InterviewTab,
+  type SchoolKey,
 } from "@mbs/api-contract";
 import { INTERVIEW_MINUTES } from "@mbs/school-config";
 import { formatTime, TIME_ZONE } from "@mbs/school-config/format";
@@ -665,9 +666,11 @@ function Booked({
         )}
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" onClick={onRecord}>
-          <CheckIcon aria-hidden /> Catat hasil
-        </Button>
+        {Date.parse(interview.startsAt) <= serverNow().getTime() && (
+          <Button size="sm" onClick={onRecord}>
+            <CheckIcon aria-hidden /> Catat hasil
+          </Button>
+        )}
         <Button size="sm" variant="outline" onClick={onChange}>
           <CalendarClockIcon aria-hidden /> Ubah jadwal
         </Button>
@@ -701,7 +704,12 @@ function Warning({ children }: { children: ReactNode }) {
   );
 }
 
-type Target = { applicationId: string; childName: string; mode: InterviewMode | null };
+type Target = {
+  applicationId: string;
+  childName: string;
+  mode: InterviewMode | null;
+  schoolKey: SchoolKey;
+};
 
 const GAPS = [30, 45, 60] as const;
 
@@ -750,16 +758,19 @@ function ScheduleForm({
   const [place, setPlace] = useState(replaces?.place ?? "");
   const [link, setLink] = useState(replaces?.link ?? "");
   const [message, setMessage] = useState("");
-  const [errors, setErrors] = useState<Partial<Record<"when" | "place" | "link" | "form", string>>>(
-    {},
-  );
+  const [errors, setErrors] = useState<
+    Partial<Record<"when" | "interviewer" | "place" | "link" | "form", string>>
+  >({});
   const [serverClashes, setServerClashes] = useState<Clash[] | null>(null);
 
-  const list = interviewers.data ?? [];
+  const list = (interviewers.data ?? []).filter((each) =>
+    targets.every((target) => each.schoolKeys.includes(target.schoolKey)),
+  );
   const offered = (id: string | null) => id !== null && list.some((each) => each.id === id);
   const interviewerId = offered(chosen) ? chosen! : offered(self) ? self : (list[0]?.id ?? "");
   const interviewerName = list.find((each) => each.id === interviewerId)?.name ?? "Pewawancara ini";
   const start = fromWita(when.day, when.time);
+  const past = start !== null && Date.parse(start) < serverNow().getTime();
   const busy = useQuery({
     ...busyQuery(interviewerId, when.day),
     enabled: interviewerId !== "" && /^\d{4}-\d{2}-\d{2}$/.test(when.day),
@@ -814,6 +825,7 @@ function ScheduleForm({
         return;
       }
       await invalidate();
+      const skipped = targets.filter((target) => result.skipped.includes(target.applicationId));
       onSaved(
         replaces
           ? "Jadwal baru tersimpan. Keluarga sudah dikirimi email."
@@ -821,8 +833,8 @@ function ScheduleForm({
               result.scheduled === 1
                 ? "Jadwal tersimpan. Keluarga sudah dikirimi email."
                 : `${formatCount(result.scheduled)} jadwal tersimpan. Tiap keluarga sudah dikirimi email.`,
-              result.skipped > 0 &&
-                `${formatCount(result.skipped)} dilewati karena sudah tidak menunggu jadwal.`,
+              skipped.length > 0 &&
+                `${namesOf(skipped)} dilewati karena sudah tidak menunggu jadwal. Jamnya dibiarkan kosong.`,
             ]
               .filter(Boolean)
               .join(" "),
@@ -842,6 +854,10 @@ function ScheduleForm({
         setErrors(wantsLink ? { link: LINK_MISSING } : { place: PLACE_MISSING });
         return;
       }
+      if (error instanceof ORPCError && error.code === "IN_THE_PAST") {
+        setErrors({ when: TIME_PASSED });
+        return;
+      }
       setErrors({
         form:
           error instanceof ORPCError && error.code === "ALREADY_HANDLED"
@@ -855,6 +871,8 @@ function ScheduleForm({
     event.preventDefault();
     const found: typeof errors = {};
     if (!start) found.when = "Pilih tanggal, lalu tulis jam seperti 08.00.";
+    else if (past) found.when = TIME_PASSED;
+    if (!interviewerId) found.interviewer = NO_INTERVIEWER;
     if (offline.length > 0 && !place.trim()) found.place = PLACE_MISSING;
     if (online.length > 0 && !link.trim()) found.link = LINK_MISSING;
     else if (online.length > 0 && !/^https?:\/\/\S+$/i.test(link.trim())) {
@@ -889,14 +907,22 @@ function ScheduleForm({
         <DateTime
           label={many ? "Mulai" : "Waktu"}
           hint="Waktu Samarinda (WITA)."
-          error={errors.when}
+          error={errors.when ?? (past ? TIME_PASSED : undefined)}
+          earliestDay={dayKey.format(serverNow())}
           value={when}
           onChange={(value) => {
             setWhen(value);
             setServerClashes(null);
           }}
         />
-        <Field label="Pewawancara" hint={`Satu wawancara dihitung ${INTERVIEW_MINUTES} menit.`}>
+        <Field
+          label="Pewawancara"
+          hint={`Satu wawancara dihitung ${INTERVIEW_MINUTES} menit.`}
+          error={
+            errors.interviewer ??
+            (interviewers.isSuccess && list.length === 0 ? NO_INTERVIEWER : undefined)
+          }
+        >
           <NativeSelect
             className="w-full"
             value={interviewerId}
@@ -1066,6 +1092,20 @@ function ScheduleForm({
 const PLACE_MISSING = "Tulis tempatnya, supaya keluarga tahu harus datang ke mana.";
 const LINK_MISSING =
   "Wawancara daring perlu tautan. Tanpa tautan, keluarga tidak tahu harus ke mana.";
+const TIME_PASSED = "Jam itu sudah lewat. Pilih jam yang belum lewat.";
+const NO_INTERVIEWER = "Tidak ada pewawancara untuk semua sekolah ini. Jadwalkan per sekolah.";
+
+function namesOf(targets: Target[]) {
+  const names = targets.slice(0, 3).map((target) => target.childName);
+  const rest = targets.length - names.length;
+  return rest > 0 ? `${names.join(", ")}, dan ${formatCount(rest)} lagi` : names.join(", ");
+}
+
+const RECORD_REFUSED: Partial<Record<string, string>> = {
+  NOT_STARTED: "Wawancara ini belum mulai. Catat hasilnya setelah jamnya tiba.",
+  ALREADY_HANDLED: "Wawancara ini sudah dicatat atau jadwalnya sudah diubah staf lain.",
+  CONFLICT: "Wawancara ini sudah dicatat atau jadwalnya sudah diubah staf lain.",
+};
 
 function RecordForm({
   interview,
@@ -1126,10 +1166,8 @@ function RecordForm({
       </Field>
       {record.isError && (
         <p role="alert" className="text-sm text-destructive">
-          {record.error instanceof ORPCError &&
-          ["ALREADY_HANDLED", "CONFLICT"].includes(record.error.code)
-            ? "Wawancara ini sudah dicatat atau jadwalnya sudah diubah staf lain."
-            : "Belum tercatat. Coba lagi."}
+          {(record.error instanceof ORPCError && RECORD_REFUSED[record.error.code]) ||
+            "Belum tercatat. Coba lagi."}
         </p>
       )}
       <div className="flex flex-wrap gap-2">

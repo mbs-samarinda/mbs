@@ -102,7 +102,12 @@ export const ApplicationInterviews = z.object({
 });
 export type ApplicationInterviews = z.infer<typeof ApplicationInterviews>;
 
-export const Interviewer = z.object({ id: z.uuid(), name: z.string() });
+export const Interviewer = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  /** Only schools the caller also covers. The interviewer can take children from these only. */
+  schoolKeys: z.array(SchoolKey).min(1),
+});
 export type Interviewer = z.infer<typeof Interviewer>;
 
 export const BusyInput = z.object({ interviewerStaffId: z.uuid(), date: z.iso.date() });
@@ -138,7 +143,10 @@ const When = {
 };
 
 export const ScheduleInterviewsInput = z.object({
-  /** In the order they take the slots. */
+  /**
+   * The nth child starts `gapMinutes` × n after the start. A skipped child
+   * leaves its slot empty, so the others keep the times the screen showed.
+   */
   applicationIds: z.array(z.uuid()).min(1).max(200),
   /** From one start to the next. Ignored for one application. */
   gapMinutes: z.int().min(5).max(240),
@@ -167,7 +175,7 @@ export const ScheduleResult = z.discriminatedUnion("saved", [
     saved: z.literal(true),
     scheduled: z.int().nonnegative(),
     /** Already scheduled by someone else, or no longer waiting. */
-    skipped: z.int().nonnegative(),
+    skipped: z.array(z.uuid()),
   }),
 ]);
 export type ScheduleResult = z.infer<typeof ScheduleResult>;

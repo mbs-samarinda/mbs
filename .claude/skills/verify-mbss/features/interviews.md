@@ -5,11 +5,12 @@ The committee gives each screened child an interview time on the Wawancara desk,
 ## Sub-features
 
 - **Desk.** `/wawancara` in the committee app, with four tabs: `Perlu dijadwalkan`, `Hari ini`, `Mendatang` and `Selesai`. A list on the left, the child on the right.
-- **Schedule one.** The pane's form: date and time in WITA, interviewer, `Tempat` for tatap muka or `Tautan rapat` for daring, and a message for the family.
-- **Schedule many.** Tick two or more children. The form lays them out from a start time, `Jarak` apart, and previews each slot.
+- **Schedule one.** The pane's form: date and time in WITA, interviewer, `Tempat` for tatap muka or `Tautan rapat` for daring, and a message for the family. Past days are greyed out, and a time already gone today shows `Jam itu sudah lewat` under the time. The server refuses a past time too (`IN_THE_PAST`).
+- **Schedule many.** Tick two or more children. The form lays them out from a start time, `Jarak` apart, and previews each slot. A child someone else scheduled meanwhile is skipped and named in the notice, and its slot stays empty: the others keep the times the preview showed.
+- **Interviewer list.** Only staff who cover the school of every picked child. A batch mixing schools nobody covers together shows `Tidak ada pewawancara untuk semua sekolah ini` under `Pewawancara`. The server refuses anyone else, for reschedule and for busy times too.
 - **Clash.** An interviewer already busy within 30 minutes shows a warning, and the button reads `Tetap simpan`. Saving is still allowed.
 - **Reschedule.** `Ubah jadwal` saves a new time. The history keeps the old one, struck through and marked `diganti`.
-- **Attendance.** `Catat hasil`, then `Hadir` or `Tidak hadir`, with an optional message the family reads. `Tidak hadir` sends the child back to `Perlu dijadwalkan`, marked as missed.
+- **Attendance.** `Catat hasil` appears once the interview's start time has come (the server refuses earlier, `NOT_STARTED`), then `Hadir` or `Tidak hadir`, with an optional message the family reads. `Tidak hadir` sends the child back to `Perlu dijadwalkan`, marked as missed.
 - **Notes.** `Catatan internal` in the pane. Saved notes never change and never reach the family.
 - **Family card.** The status page at `INTERVIEW_SCHEDULED` shows day, time, mode, place or link, the message, and `Simpan ke kalender`.
 
@@ -30,9 +31,9 @@ Preconditions:
 - **Schedule one.** `drive --state /tmp/staff.json goto:$ADMIN_URL/wawancara "see:heading:Jadwalkan wawancara" "fill:textbox:Tempat Tulis tempatnya, supaya keluarga tahu harus datang ke mana.=Ruang tamu" ...`: field names include their hint, so read them from a `shot`'s `.aria.txt`. Without a place, `Simpan jadwal` shows the error under `Tempat`. A save shows `Jadwal tersimpan. Keluarga sudah dikirimi email.` and the desk opens the next child.
 - **Schedule many.** `click:checkbox:Pilih <name>` for each, then `click:button:Mulai, tanggal`, `click:button:<d> Desember 2026`, `fill:textbox:Mulai, jam=09.00`, and `click:button:Simpan <n> jadwal`. A daring child without a link shows `Wawancara daring perlu tautan`.
 - **Reschedule.** Open the child on `Hari ini` or `Mendatang`, `click:button:Ubah jadwal`, change the time, `click:button:Simpan jadwal`. The pane's `Riwayat jadwal` shows both rows. Two `interviews` rows exist and the first is unchanged.
-- **Attendance and a note.** `fill:textbox:Catatan untuk panitia=...`, `click:button:Simpan catatan`, then `click:button:Catat hasil` and `click:button:Hadir`. The family's page reads `Menunggu pengumuman` with the message and not the note.
+- **Attendance and a note.** Schedule the child two minutes ahead and wait past that time, then reload the pane: `Catat hasil` is hidden before it. `fill:textbox:Catatan untuk panitia=...`, `click:button:Simpan catatan`, then `click:button:Catat hasil` and `click:button:Hadir`. The family's page reads `Menunggu pengumuman` with the message and not the note.
 - **The calendar file.** Mailpit's API lists one attachment, `wawancara.ics`, on `Jadwal wawancara sudah dibuat` and `Jadwal wawancara berubah`. Its `DTSTART` is UTC (10.00 WITA is `T020000Z`), the `UID` stays per child and `SEQUENCE` grows by one per reschedule.
-- **A hundred in a day.** POST the staff session's cookie to `$ADMIN_URL/api/rpc/staff/interviews/schedule` with `{"json":{"applicationIds":[...],"date":"<today>","time":"07:00","gapMinutes":5,"interviewerStaffId":"<id>","place":"...","link":"https://...","seenClashes":[]}}`. Five minutes apart they clash, so it answers `saved: false` with the clashes. Send it again with `seenClashes` set to that answer's `clashes`.
+- **A hundred in a day.** POST the staff session's cookie to `$ADMIN_URL/api/rpc/staff/interviews/schedule` with `{"json":{"applicationIds":[...],"date":"<tomorrow>","time":"07:00","gapMinutes":5,"interviewerStaffId":"<id>","place":"...","link":"https://...","seenClashes":[]}}`. Five minutes apart they clash, so it answers `saved: false` with the clashes. Send it again with `seenClashes` set to that answer's `clashes`.
 
 ## Gotchas
 

@@ -2,13 +2,15 @@ import type { ScheduleResult } from "@mbs/api-contract";
 import { createDatabase, schema, type Database } from "@mbs/db";
 import { and, eq, sql } from "drizzle-orm";
 import Fastify from "fastify";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   AlreadyHandledError,
   ForbiddenError,
+  InThePastError,
   MissingWhereError,
   NotFoundError,
+  NotStartedError,
 } from "../../errors.ts";
 import { resetTables } from "../../test/reset.ts";
 import {
@@ -46,6 +48,16 @@ function day(days = 0) {
     new Date(Date.now() + days * DAY),
   );
 }
+
+/** Fakes the API's clock only. Postgres `now()` stays real, so desk-tab tests must stay on today. */
+function clockAt(date: string, time: string) {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(`${date}T${time}:00+08:00`));
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 let cycleId: string;
 
@@ -107,13 +119,17 @@ beforeEach(async () => {
 
 let children = 0;
 
-async function readyForInterview(mode: "OFFLINE" | "ONLINE" = "OFFLINE", userId = "family-1") {
+async function readyForInterview(
+  mode: "OFFLINE" | "ONLINE" = "OFFLINE",
+  userId = "family-1",
+  schoolKey: "smp" | "smk" | "sma" = "smp",
+) {
   children += 1;
   const { application } = await submitApplication(
     db,
     {
       cycleId,
-      schoolKey: "smp",
+      schoolKey,
       userId,
       profile: {
         childFullName: `Anak ${children}`,
@@ -216,7 +232,7 @@ describe("scheduling", () => {
     expect(await schedule([id], { message: "Bawa kartu keluarga asli." })).toEqual({
       saved: true,
       scheduled: 1,
-      skipped: 0,
+      skipped: [],
     });
 
     expect(await stageOf(id)).toBe("INTERVIEW_SCHEDULED");
@@ -260,14 +276,16 @@ describe("scheduling", () => {
     expect(row).toMatchObject({ mode: "ONLINE", link: "https://meet.example.id/abc", place: null });
   });
 
-  it("schedules many at once, spaced by the gap, skipping one already scheduled", async () => {
+  it("schedules many at once, each at the time the screen showed, leaving a skipped child's slot empty", async () => {
     const ids = [await readyForInterview(), await readyForInterview("ONLINE")];
     const taken = await readyForInterview();
     await schedule([taken], { date: day(2) });
 
-    const result = await schedule([...ids, taken], { link: "https://meet.example.id/abc" });
+    const result = await schedule([ids[0]!, taken, ids[1]!], {
+      link: "https://meet.example.id/abc",
+    });
 
-    expect(result).toEqual({ saved: true, scheduled: 2, skipped: 1 });
+    expect(result).toEqual({ saved: true, scheduled: 2, skipped: [taken] });
     const [first] = await interviewsOf(ids[0]!);
     const [second] = await interviewsOf(ids[1]!);
     expect(first).toMatchObject({
@@ -276,7 +294,7 @@ describe("scheduling", () => {
     });
     expect(second).toMatchObject({
       mode: "ONLINE",
-      startsAt: new Date(`${day(1)}T08:30:00+08:00`),
+      startsAt: new Date(`${day(1)}T09:00:00+08:00`),
     });
     expect(await interviewsOf(taken)).toHaveLength(1);
     for (const id of ids) {
@@ -354,7 +372,7 @@ describe("scheduling", () => {
     const result = await schedule(ids, { gapMinutes: 30, seenClashes: [] });
     const took = performance.now() - started;
 
-    expect(result).toEqual({ saved: true, scheduled: 100, skipped: 0 });
+    expect(result).toEqual({ saved: true, scheduled: 100, skipped: [] });
     expect(took).toBeLessThan(5000);
     const [emails] = await db
       .select({ n: sql<number>`count(*)::int` })
@@ -370,8 +388,8 @@ describe("scheduling", () => {
 
     expect(results).toEqual(
       expect.arrayContaining([
-        { saved: true, scheduled: 1, skipped: 0 },
-        { saved: true, scheduled: 0, skipped: 1 },
+        { saved: true, scheduled: 1, skipped: [] },
+        { saved: true, scheduled: 0, skipped: [id] },
       ]),
     );
     expect(await interviewsOf(id)).toHaveLength(1);
@@ -418,6 +436,67 @@ describe("scheduling", () => {
         OUTBOX,
       ),
     ).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  it("refuses an interviewer who does not cover every child's school", async () => {
+    const smp = await readyForInterview();
+    const sma = await readyForInterview("OFFLINE", "family-1", "sma");
+
+    await expect(schedule([smp], { interviewerStaffId: outsider.id })).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+    await expect(schedule([smp, sma])).rejects.toBeInstanceOf(NotFoundError);
+    expect(await stageOf(smp)).toBe("INTERVIEW_PENDING");
+
+    const offered = await interview.listInterviewersFor(db, staff);
+    expect(offered).toEqual(
+      expect.arrayContaining([
+        { ...interviewer, schoolKeys: ["smp"] },
+        { ...outsider, schoolKeys: ["sma"] },
+      ]),
+    );
+
+    const [smpSchool] = await db
+      .select({ id: schema.schools.id })
+      .from(schema.schools)
+      .where(eq(schema.schools.key, "smp"));
+    await db
+      .insert(schema.staffSchoolAccess)
+      .values({ staffId: outsider.id, schoolId: smpSchool!.id });
+    expect(await schedule([smp, sma], { interviewerStaffId: outsider.id })).toMatchObject({
+      saved: true,
+      scheduled: 2,
+    });
+  });
+
+  it("refuses a time that has already passed, today or earlier", async () => {
+    const id = await readyForInterview();
+
+    await expect(schedule([id], { date: day(-1) })).rejects.toBeInstanceOf(InThePastError);
+    clockAt(day(0), "10:00");
+    await expect(schedule([id], { date: day(0), time: "09:59" })).rejects.toBeInstanceOf(
+      InThePastError,
+    );
+    expect(await stageOf(id)).toBe("INTERVIEW_PENDING");
+    expect(await schedule([id], { date: day(0), time: "10:00" })).toMatchObject({ saved: true });
+  });
+});
+
+describe("busy times", () => {
+  it("answer only for an interviewer the caller could pick", async () => {
+    await expect(
+      interview.listBusyTimes(
+        db,
+        { ...staff, schoolKeys: ["smp"] },
+        {
+          interviewerStaffId: outsider.id,
+          date: day(1),
+        },
+      ),
+    ).rejects.toBeInstanceOf(NotFoundError);
+    expect(
+      await interview.listBusyTimes(db, staff, { interviewerStaffId: outsider.id, date: day(1) }),
+    ).toEqual([]);
   });
 });
 
@@ -500,13 +579,41 @@ describe("rescheduling", () => {
     });
     expect(await interviewsOf(id)).toHaveLength(2);
   });
+
+  it("refuses a past time and an interviewer outside the child's school", async () => {
+    const id = await readyForInterview();
+    await schedule([id]);
+    const [old] = await interviewsOf(id);
+    const move = (changes: { date?: string; interviewerStaffId?: string }) =>
+      interview.rescheduleInterview(
+        db,
+        staff,
+        {
+          interviewId: old!.id,
+          date: day(2),
+          time: "10:00",
+          interviewerStaffId: interviewer.id,
+          place: "Aula",
+          seenClashes: [],
+          ...changes,
+        },
+        {},
+        OUTBOX,
+      );
+
+    await expect(move({ date: day(-1) })).rejects.toBeInstanceOf(InThePastError);
+    await expect(move({ interviewerStaffId: outsider.id })).rejects.toBeInstanceOf(NotFoundError);
+    expect(await interviewsOf(id)).toHaveLength(1);
+  });
 });
 
 describe("recording the interview", () => {
   async function scheduled(mode: "OFFLINE" | "ONLINE" = "OFFLINE") {
     const id = await readyForInterview(mode);
-    await schedule([id], { date: day(0), link: "https://meet.example.id/abc" });
+    const date = day(1);
+    await schedule([id], { date, link: "https://meet.example.id/abc" });
     const [row] = await interviewsOf(id);
+    clockAt(date, "08:05");
     return { id, interviewId: row!.id };
   }
 
@@ -539,6 +646,21 @@ describe("recording the interview", () => {
     expect(family.interview).toBeNull();
   });
 
+  it("refuses an outcome before the interview starts", async () => {
+    const id = await readyForInterview();
+    const date = day(1);
+    await schedule([id], { date });
+    const [row] = await interviewsOf(id);
+
+    clockAt(date, "07:59");
+    await expect(record(row!.id, "ATTENDED")).rejects.toBeInstanceOf(NotStartedError);
+    expect(await stageOf(id)).toBe("INTERVIEW_SCHEDULED");
+
+    clockAt(date, "08:00");
+    await record(row!.id, "ATTENDED");
+    expect(await stageOf(id)).toBe("INTERVIEWED");
+  });
+
   it("sends a missed interview back to scheduling, marked as missed", async () => {
     const { id, interviewId } = await scheduled();
 
@@ -557,6 +679,7 @@ describe("recording the interview", () => {
   it("lists today's times in order and leaves tomorrow's for later", async () => {
     const today = await readyForInterview();
     const tomorrow = await readyForInterview();
+    clockAt(day(0), "00:00");
     await schedule([today], { date: day(0), time: "09:00" });
     await schedule([tomorrow], { date: day(1), time: "08:00" });
 

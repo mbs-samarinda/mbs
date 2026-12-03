@@ -224,18 +224,26 @@ export const contract = {
       schedule: oc
         .input(ScheduleInterviewsInput)
         .output(ScheduleResult)
-        .errors({ NEEDS_WHERE: { status: 409, data: MissingWhere } }),
+        .errors({
+          NEEDS_WHERE: { status: 409, data: MissingWhere },
+          IN_THE_PAST: { status: 409 },
+        }),
       reschedule: oc
         .input(RescheduleInterviewInput)
         .output(ScheduleResult)
         .errors({
           NEEDS_WHERE: { status: 409, data: MissingWhere },
+          IN_THE_PAST: { status: 409 },
           ALREADY_HANDLED: { status: 409 },
         }),
       recordOutcome: oc
         .input(RecordOutcomeInput)
         .output(z.void())
-        .errors({ ALREADY_HANDLED: { status: 409 }, CONFLICT: { status: 409 } }),
+        .errors({
+          NOT_STARTED: { status: 409 },
+          ALREADY_HANDLED: { status: 409 },
+          CONFLICT: { status: 409 },
+        }),
     },
   },
   admin: {
