@@ -27,7 +27,6 @@ const newestProfile = (column: string) =>
     limit 1
   )`;
 
-/** No newer time was given after it. */
 const isNewest = sql`not exists (
   select 1 from ${interviews} later
   where later.application_id = ${interviews.applicationId}
@@ -179,7 +178,6 @@ export async function findApplicationForDesk(
   return found ?? null;
 }
 
-/** Newest first. */
 export async function listInterviewsOf(db: Reader, applicationId: string) {
   return db
     .select({
@@ -196,7 +194,6 @@ export async function listInterviewsOf(db: Reader, applicationId: string) {
     .orderBy(desc(interviews.sequence));
 }
 
-/** Oldest first. */
 export async function listNotesOf(db: Reader, applicationId: string) {
   return db
     .select({
@@ -215,7 +212,6 @@ export async function listNotesOf(db: Reader, applicationId: string) {
     .orderBy(asc(applicationEvents.seq));
 }
 
-/** Active staff who share a school with the caller, by name. */
 export async function listInterviewers(db: Reader, schoolKeys: readonly SchoolKey[]) {
   return db
     .selectDistinct({ id: staffUsers.id, name: staffUsers.name })
@@ -315,7 +311,6 @@ export async function insertOutcome(tx: Transaction, row: typeof interviewOutcom
   await tx.insert(interviewOutcomes).values(row);
 }
 
-/** The interview, its application's school and whether it is the one that counts. */
 export async function findInterviewForStaff(
   db: Reader,
   interviewId: string,
@@ -337,7 +332,6 @@ export async function findInterviewForStaff(
   return found ?? null;
 }
 
-/** What a calendar file and the family's page need about one interview. */
 export async function loadForFamily(db: Reader, interviewId: string) {
   const [found] = await db
     .select({
@@ -360,7 +354,6 @@ export async function loadForFamily(db: Reader, interviewId: string) {
   return found ?? null;
 }
 
-/** The newest interview, when the application is still waiting for it. */
 export async function findLiveInterviewId(db: Reader, applicationId: string) {
   const [found] = await db
     .select({ id: interviews.id })

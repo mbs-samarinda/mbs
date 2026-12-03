@@ -350,7 +350,6 @@ function dayHeading(iso: string) {
   return named ? `${named} · ${full}` : full;
 }
 
-/** Consecutive rows on one Samarinda day, in the order the server sent them. */
 function byDay(rows: InterviewDeskRow[]) {
   const groups: { day: string; rows: InterviewDeskRow[] }[] = [];
   for (const row of rows) {

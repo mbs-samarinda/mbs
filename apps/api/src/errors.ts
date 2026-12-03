@@ -89,7 +89,6 @@ export class AlreadyHandledError extends ConflictError {
   override readonly code = "ALREADY_HANDLED";
 }
 
-/** A tatap muka interview needs a place and a daring one a link. */
 export class MissingWhereError extends ConflictError {
   override readonly code = "NEEDS_WHERE";
   override readonly data: { field: "place" | "link" };

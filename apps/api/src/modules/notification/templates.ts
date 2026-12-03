@@ -12,7 +12,6 @@ export type EventMailInput = {
   registrationNumber: string;
   reason: string | null;
   appUrl: string;
-  /** Only on the emails that give an interview time. */
   interview: InterviewMail | null;
 };
 

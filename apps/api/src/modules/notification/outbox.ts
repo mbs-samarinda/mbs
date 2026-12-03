@@ -22,7 +22,6 @@ export async function enqueueEventEmails(
     schoolKey: SchoolKey;
     registrationNumber: string;
     staffReason: string | null;
-    /** The time the email is about, for the two emails that give one. */
     interviewId: string | null;
     template: EventTemplateKey;
     settings: OutboxSettings;

@@ -34,7 +34,6 @@ const staff: StaffContext = {
 const interviewer = { id: "00000000-0000-0000-0000-0000000000bb", name: "Hanafi Lubis" };
 const principal: StaffContext = { ...staff, role: "PRINCIPAL" };
 
-/** Samarinda's calendar date, `days` from today. */
 function day(days = 0) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar" }).format(
     new Date(Date.now() + days * DAY),
@@ -91,7 +90,6 @@ beforeEach(async () => {
 
 let children = 0;
 
-/** A child the committee has screened and moved on to interview. */
 async function readyForInterview(mode: "OFFLINE" | "ONLINE" = "OFFLINE", userId = "family-1") {
   children += 1;
   const { application } = await submitApplication(

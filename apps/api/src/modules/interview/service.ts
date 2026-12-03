@@ -328,7 +328,6 @@ export async function scheduleInterviews(
   });
 }
 
-/** A new row with the next sequence. The time it replaces stays as it was. */
 export async function rescheduleInterview(
   db: Database,
   staff: StaffContext,
