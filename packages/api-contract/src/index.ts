@@ -280,7 +280,17 @@ export const contract = {
       get: oc.input(CycleRef).output(CycleSetup),
       /** A draft that copies the bank, fees, documents and messages of the newest cycle. */
       create: oc.input(CreateCycleInput).output(AdmissionCycle),
-      save: oc.input(SaveCycleInput).output(CycleSetup),
+      /**
+       * PUBLISHED: a result is out, so the announcement time no longer moves.
+       * IN_THE_PAST: decisions wait, and a past time would publish them at once.
+       */
+      save: oc
+        .input(SaveCycleInput)
+        .output(CycleSetup)
+        .errors({
+          PUBLISHED: { status: 409 },
+          IN_THE_PAST: { status: 409 },
+        }),
       /** OPEN is refused until every gap that blocks opening is filled. */
       setStatus: oc
         .input(SetCycleStatusInput)

@@ -678,6 +678,8 @@ function useSave(cycleId: string, onDone: () => void) {
     onError: (error) => {
       const issues = serverIssues(error);
       if (issues) setErrors(issuesByField(issues));
+      const publishTime = publishTimeRefusal(error);
+      if (publishTime) setErrors({ resultPublishAt: publishTime });
     },
   });
 
@@ -688,10 +690,21 @@ function useSave(cycleId: string, onDone: () => void) {
     if (Object.keys(found).length === 0 && parsed.success) mutation.mutate(parsed.data);
   }
 
-  const failed = mutation.error && !serverIssues(mutation.error) && (
-    <Alert>{saveRefusal(mutation.error)}</Alert>
-  );
+  const failed = mutation.error &&
+    !serverIssues(mutation.error) &&
+    !publishTimeRefusal(mutation.error) && <Alert>{saveRefusal(mutation.error)}</Alert>;
   return { submit, errors, pending: mutation.isPending, failed };
+}
+
+function publishTimeRefusal(error: Error) {
+  if (!(error instanceof ORPCError)) return null;
+  if (error.code === "PUBLISHED") {
+    return "Hasil sudah diumumkan, jadi waktunya tidak bisa diubah lagi.";
+  }
+  if (error.code === "IN_THE_PAST") {
+    return "Waktu ini sudah lewat, jadi hasil yang sudah diputuskan akan langsung diumumkan. Pilih waktu yang belum lewat.";
+  }
+  return null;
 }
 
 function saveRefusal(error: Error) {

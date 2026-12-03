@@ -8,11 +8,13 @@ import {
   AlreadyHandledError,
   ConflictError,
   ForbiddenError,
+  InThePastError,
   NotFoundError,
   PublishedError,
   PublishTimePassedError,
 } from "../../errors.ts";
 import { resetTables } from "../../test/reset.ts";
+import { saveCycleSection } from "../admission/service.ts";
 import { applyCommand, loadFamilyApplication, submitApplication } from "../application/service.ts";
 import { checkStatus } from "../application/status-check.ts";
 import type { StaffContext } from "../auth/authorization.ts";
@@ -334,6 +336,73 @@ describe("deciding", () => {
       notInterviewed: 1,
     });
     expect(board.rows.map((row) => row.applicationId)).toEqual([a.applicationId]);
+  });
+});
+
+describe("moving the announcement time", () => {
+  const administrator: StaffContext = { ...staff, role: "ADMINISTRATOR" };
+
+  /** Closed first: an open cycle would also demand everything opening needs. */
+  async function schedule(resultPublishAt: Date, name = "2027/2028") {
+    await db
+      .update(schema.admissionCycles)
+      .set({ status: "CLOSED" })
+      .where(eq(schema.admissionCycles.id, cycleId));
+    return saveCycleSection(db, administrator, {
+      section: "schedule",
+      cycleId,
+      name,
+      registrationOpenAt: new Date(Date.now() - 10 * DAY).toISOString(),
+      registrationCloseAt: new Date(Date.now() - 5 * DAY).toISOString(),
+      resultPublishAt: resultPublishAt.toISOString(),
+      schools: (["smp", "smk", "sma"] as const).map((schoolKey) => ({
+        schoolKey,
+        isEnabled: true,
+      })),
+    });
+  }
+
+  async function storedPublishAt() {
+    const [cycle] = await db
+      .select({ at: schema.admissionCycles.resultPublishAt })
+      .from(schema.admissionCycles)
+      .where(eq(schema.admissionCycles.id, cycleId));
+    return cycle!.at.getTime();
+  }
+
+  it("refuses a past time while decisions wait, and publishes nothing", async () => {
+    const { applicationId } = await interviewed();
+    await decideAs(applicationId, "ACCEPTED");
+    const before = await storedPublishAt();
+
+    await expect(schedule(new Date(Date.now() - 60_000))).rejects.toThrow(InThePastError);
+    expect(await storedPublishAt()).toBe(before);
+    expect(await publish()).toBe(0);
+    expect(await stageOf(applicationId)).toBe("DECIDED");
+  });
+
+  it("still moves the time to another future moment while decisions wait", async () => {
+    const { applicationId } = await interviewed();
+    await decideAs(applicationId, "ACCEPTED");
+    const later = new Date(Date.now() + 90 * DAY);
+
+    const setup = await schedule(later);
+    expect(setup.cycle.resultPublishAt).toBe(later.toISOString());
+    expect(await publish()).toBe(0);
+  });
+
+  it("freezes the time once a result is out, and still saves the rest", async () => {
+    const { applicationId } = await interviewed();
+    await decideAs(applicationId, "ACCEPTED");
+    await publishTimeIs("past");
+    await publish();
+    const published = new Date(await storedPublishAt());
+
+    await expect(schedule(new Date(Date.now() + 90 * DAY))).rejects.toThrow(PublishedError);
+    expect(await storedPublishAt()).toBe(published.getTime());
+
+    const renamed = await schedule(published, "2027/2028 (gelombang 1)");
+    expect(renamed.cycle.name).toBe("2027/2028 (gelombang 1)");
   });
 });
 

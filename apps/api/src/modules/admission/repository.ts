@@ -119,6 +119,30 @@ export async function updateCycleFields(db: Executor, cycleId: string, values: C
     .where(eq(schema.admissionCycles.id, cycleId));
 }
 
+export async function findResultProgress(db: Executor, cycleId: string) {
+  const { applicationEvents, applications } = schema;
+  const inCycle = eq(applications.admissionCycleId, cycleId);
+  const [published, decided] = await Promise.all([
+    db
+      .select({ id: applicationEvents.id })
+      .from(applicationEvents)
+      .innerJoin(applications, eq(applications.id, applicationEvents.applicationId))
+      .where(
+        and(
+          inCycle,
+          inArray(applicationEvents.command, ["PUBLISH_ACCEPTED", "PUBLISH_NOT_ACCEPTED"]),
+        ),
+      )
+      .limit(1),
+    db
+      .select({ id: applications.id })
+      .from(applications)
+      .where(and(inCycle, eq(applications.stage, "DECIDED")))
+      .limit(1),
+  ]);
+  return { published: published.length > 0, decided: decided.length > 0 };
+}
+
 /** Another open cycle, checked before the unique index so the refusal can say why. */
 export async function findOpenCycleOtherThan(db: Executor, cycleId: string) {
   const rows = await db
