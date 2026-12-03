@@ -17,7 +17,7 @@ import { useState, type ReactNode } from "react";
 
 import { applicationQuery, paymentQuery } from "../api.ts";
 import { useDraft } from "../draft.ts";
-import { formatBytes } from "../format.ts";
+import { formatBytes, schoolName } from "../format.ts";
 import { EVENT_TITLES, newestMove, STAGE_COPY, TURNS } from "../stage-copy.ts";
 import { ApplicationHeader, NextStep, Road } from "../status-parts.tsx";
 
@@ -27,6 +27,9 @@ const WAITING_FOR_INTERVIEW = new Set<FamilyApplication["stage"]>([
   "SCREENING",
   "INTERVIEW_PENDING",
 ]);
+
+/** Where a published result leaves the application, and so where the school's message shows. */
+const RESULT_STAGES = new Set<FamilyApplication["stage"]>(["REREGISTRATION", "NOT_ACCEPTED"]);
 
 /** Set when the form was sent before its last edits, so the page can say what became of them. */
 type StatusSearch = { ubahan?: "tertinggal" | "tersimpan" | undefined };
@@ -74,7 +77,7 @@ function Status() {
       <ApplicationHeader application={application} />
       {ubahan === "tertinggal" && <EditsNotSent />}
       {ubahan === "tersimpan" && draft && <EditsKept />}
-      <NextStep turn={TURNS[turn]} title={title}>
+      <NextStep turn={TURNS[turn]} title={title} muted={application.stage === "NOT_ACCEPTED"}>
         <p className="text-pretty">{next(application)}</p>
         {newest?.reason && <Reason>{newest.reason}</Reason>}
         {application.stage === "PAYMENT_DUE" && application.registrationFee > 0 && (
@@ -102,6 +105,12 @@ function Status() {
           </Link>
         )}
       </NextStep>
+      {RESULT_STAGES.has(application.stage) && (
+        <SchoolMessage
+          text={application.schoolMessage}
+          school={schoolName(application.schoolKey)}
+        />
+      )}
       {application.interviewMode && WAITING_FOR_INTERVIEW.has(application.stage) && (
         <p className="text-sm text-muted-foreground">
           Wawancara:{" "}
@@ -116,6 +125,23 @@ function Status() {
       />
       <History events={application.events} />
     </>
+  );
+}
+
+/** The school's own words. Left empty by the school, the family is still told who to ask. */
+function SchoolMessage({ text, school }: { text: string | null; school: string }) {
+  if (!text) {
+    return (
+      <p className="text-pretty text-muted-foreground">
+        Kalau ada yang ingin kamu tanyakan, hubungi panitia PPDB {school}.
+      </p>
+    );
+  }
+  return (
+    <section className="grid gap-2 wrap-anywhere">
+      <h2 className="font-semibold">Pesan dari {school}</h2>
+      <p className="text-pretty whitespace-pre-line">{text}</p>
+    </section>
   );
 }
 

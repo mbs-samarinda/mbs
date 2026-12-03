@@ -36,15 +36,25 @@ export function ApplicationHeader({
 export function NextStep({
   turn,
   title,
+  muted = false,
   children,
 }: {
   turn: string;
   title: string;
+  /** For an ending that is not good news, which the info tint would dress up. */
+  muted?: boolean;
   children: ReactNode;
 }) {
   return (
-    <section className="grid gap-1.5 rounded-xl bg-info-tint p-[min(1.25rem,6vw)] wrap-anywhere">
-      <p className="text-sm font-medium text-info">{turn}</p>
+    <section
+      className={cn(
+        "grid gap-1.5 rounded-xl p-[min(1.25rem,6vw)] wrap-anywhere",
+        muted ? "bg-muted" : "bg-info-tint",
+      )}
+    >
+      <p className={cn("text-sm font-medium", muted ? "text-muted-foreground" : "text-info")}>
+        {turn}
+      </p>
       <h2 className="text-lg font-semibold text-balance">{title}</h2>
       {children}
     </section>
