@@ -759,7 +759,7 @@ function ScheduleForm({
   const [link, setLink] = useState(replaces?.link ?? "");
   const [message, setMessage] = useState("");
   const [errors, setErrors] = useState<
-    Partial<Record<"when" | "interviewer" | "place" | "link" | "form", string>>
+    Partial<Record<"when" | "interviewer" | "place" | "link" | "form", string | undefined>>
   >({});
   const [serverClashes, setServerClashes] = useState<Clash[] | null>(null);
 
@@ -829,15 +829,17 @@ function ScheduleForm({
       onSaved(
         replaces
           ? "Jadwal baru tersimpan. Keluarga sudah dikirimi email."
-          : [
-              result.scheduled === 1
-                ? "Jadwal tersimpan. Keluarga sudah dikirimi email."
-                : `${formatCount(result.scheduled)} jadwal tersimpan. Tiap keluarga sudah dikirimi email.`,
-              skipped.length > 0 &&
-                `${namesOf(skipped)} dilewati karena sudah tidak menunggu jadwal. Jamnya dibiarkan kosong.`,
-            ]
-              .filter(Boolean)
-              .join(" "),
+          : result.scheduled === 0
+            ? `${namesOf(skipped)} sudah tidak menunggu jadwal, jadi tidak ada yang disimpan.`
+            : [
+                result.scheduled === 1
+                  ? "Jadwal tersimpan. Keluarga sudah dikirimi email."
+                  : `${formatCount(result.scheduled)} jadwal tersimpan. Tiap keluarga sudah dikirimi email.`,
+                skipped.length > 0 &&
+                  `${namesOf(skipped)} dilewati karena sudah tidak menunggu jadwal. Jam yang lain tetap seperti di daftar.`,
+              ]
+                .filter(Boolean)
+                .join(" "),
       );
     },
     onError: (error) => {
@@ -912,6 +914,7 @@ function ScheduleForm({
           value={when}
           onChange={(value) => {
             setWhen(value);
+            setErrors((old) => ({ ...old, when: undefined }));
             setServerClashes(null);
           }}
         />
@@ -928,6 +931,7 @@ function ScheduleForm({
             value={interviewerId}
             onChange={(event) => {
               setChosen(event.target.value);
+              setErrors((old) => ({ ...old, interviewer: undefined }));
               setServerClashes(null);
             }}
           >
@@ -1092,8 +1096,9 @@ function ScheduleForm({
 const PLACE_MISSING = "Tulis tempatnya, supaya keluarga tahu harus datang ke mana.";
 const LINK_MISSING =
   "Wawancara daring perlu tautan. Tanpa tautan, keluarga tidak tahu harus ke mana.";
-const TIME_PASSED = "Jam itu sudah lewat. Pilih jam yang belum lewat.";
-const NO_INTERVIEWER = "Tidak ada pewawancara untuk semua sekolah ini. Jadwalkan per sekolah.";
+const TIME_PASSED = "Jam itu sudah lewat. Pilih jam lain.";
+const NO_INTERVIEWER =
+  "Tidak ada pewawancara yang memegang semua sekolah ini. Pilih pendaftar dari satu sekolah saja.";
 
 function namesOf(targets: Target[]) {
   const names = targets.slice(0, 3).map((target) => target.childName);
