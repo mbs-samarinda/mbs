@@ -155,7 +155,7 @@ function Desk() {
                 onClear={() => setPicked([])}
               />
             ) : (
-              <DayList rows={rows} openId={open} tab={current.key} />
+              <DayList rows={rows} openId={open} tab={current.key} more={desk.hasNextPage} />
             )}
             {desk.hasNextPage && (
               <div className="grid justify-items-center gap-1 border-b border-border px-4 py-4">
@@ -363,14 +363,28 @@ function byDay(rows: InterviewDeskRow[]) {
   return groups;
 }
 
-function DayList({ rows, openId, tab }: { rows: InterviewDeskRow[]; openId: string; tab: TabKey }) {
-  return byDay(rows).map(({ day, rows: dayRows }) => (
+/** The last day may go on past the page, so its count would be too low. */
+function DayList({
+  rows,
+  openId,
+  tab,
+  more,
+}: {
+  rows: InterviewDeskRow[];
+  openId: string;
+  tab: TabKey;
+  more: boolean;
+}) {
+  const days = byDay(rows);
+  return days.map(({ day, rows: dayRows }, index) => (
     <section key={day} className="grid min-w-0">
       <h2 className="sticky top-0 z-10 border-b border-border bg-muted px-4 py-2 text-sm font-semibold">
         {dayHeading(dayRows[0]!.interview!.startsAt)}
-        <span className="ml-2 font-normal text-muted-foreground tabular-nums">
-          {formatCount(dayRows.length)} wawancara
-        </span>
+        {!(more && index === days.length - 1) && (
+          <span className="ml-2 font-normal text-muted-foreground tabular-nums">
+            {formatCount(dayRows.length)} wawancara
+          </span>
+        )}
       </h2>
       <ul className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
         {dayRows.map((row) => (
