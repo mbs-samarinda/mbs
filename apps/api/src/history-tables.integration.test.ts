@@ -14,6 +14,8 @@ const HISTORY_TABLES = [
   schema.files,
   schema.payments,
   schema.paymentReviews,
+  schema.interviews,
+  schema.interviewOutcomes,
 ].map((table) => getTableName(table));
 
 const db = createDatabase(

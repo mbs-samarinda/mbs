@@ -8,6 +8,7 @@ import {
   DOCUMENT_STAGES,
   DOCUMENT_TYPES,
   INTERVIEW_MODES,
+  INTERVIEW_OUTCOMES,
   NOTIFICATION_ATTEMPT_OUTCOMES,
   NOTIFICATION_CHANNELS,
   NOTIFICATION_STATUSES,
@@ -521,6 +522,62 @@ export const documentReviews = pgTable(
     check("document_reviews_reason_kept", sql`(reason is not null) = (decision = 'NEEDS_FIX')`),
   ],
 );
+
+export const interviewOutcome = pgEnum("interview_outcome", INTERVIEW_OUTCOMES);
+
+/**
+ * One time given to a family. Append-only: a reschedule is a new row with the
+ * next `sequence`, and the row it replaces stays as it was. The newest row is
+ * the one that counts. `sequence` is also the calendar file's revision, so a
+ * family's calendar moves the entry instead of adding a second one.
+ */
+export const interviews = pgTable(
+  "interviews",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    applicationId: uuid("application_id")
+      .notNull()
+      .references(() => applications.id),
+    sequence: integer("sequence").notNull(),
+    /** Copied from the application when scheduled. */
+    mode: interviewMode("mode").notNull(),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    interviewerStaffId: uuid("interviewer_staff_id")
+      .notNull()
+      .references(() => staffUsers.id),
+    place: text("place"),
+    link: text("link"),
+    /** The only words here a family reads. */
+    message: text("message"),
+    createdByStaffId: uuid("created_by_staff_id")
+      .notNull()
+      .references(() => staffUsers.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique("interviews_application_sequence_unique").on(table.applicationId, table.sequence),
+    index("interviews_interviewer_starts_at").on(table.interviewerStaffId, table.startsAt),
+    index("interviews_starts_at").on(table.startsAt),
+    check(
+      "interviews_place_or_link",
+      sql`case ${table.mode} when 'ONLINE' then ${table.link} is not null and ${table.place} is null else ${table.place} is not null and ${table.link} is null end`,
+    ),
+  ],
+);
+
+/** Its own row, like a payment review, so the interview row is never updated. */
+export const interviewOutcomes = pgTable("interview_outcomes", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  interviewId: uuid("interview_id")
+    .notNull()
+    .unique()
+    .references(() => interviews.id),
+  outcome: interviewOutcome("outcome").notNull(),
+  recordedByStaffId: uuid("recorded_by_staff_id")
+    .notNull()
+    .references(() => staffUsers.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 export const notificationChannel = pgEnum("notification_channel", NOTIFICATION_CHANNELS);
 export const notificationStatus = pgEnum("notification_status", NOTIFICATION_STATUSES);
