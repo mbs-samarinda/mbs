@@ -10,7 +10,7 @@ The committee gives each screened child an interview time on the Wawancara desk,
 - **Clash.** An interviewer already busy within 30 minutes shows a warning, and the button reads `Tetap simpan`. Saving is still allowed.
 - **Reschedule.** `Ubah jadwal` saves a new time. The history keeps the old one, struck through and marked `diganti`.
 - **Attendance.** `Catat hasil`, then `Hadir` or `Tidak hadir`, with an optional message the family reads. `Tidak hadir` sends the child back to `Perlu dijadwalkan`, marked as missed.
-- **Notes.** `Catatan panitia` in the pane. Saved notes never change and never reach the family.
+- **Notes.** `Catatan internal` in the pane. Saved notes never change and never reach the family.
 - **Family card.** The status page at `INTERVIEW_SCHEDULED` shows day, time, mode, place or link, the message, and `Simpan ke kalender`.
 
 ## How to get to it (user POV)
