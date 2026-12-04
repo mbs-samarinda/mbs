@@ -206,6 +206,7 @@ export async function listSchoolSettings(db: Executor, cycleId: string) {
       reregistrationFee: schema.schoolAdmissionSettings.reregistrationFee,
       acceptedInstructions: schema.schoolAdmissionSettings.acceptedInstructions,
       rejectedInstructions: schema.schoolAdmissionSettings.rejectedInstructions,
+      enrolledInstructions: schema.schoolAdmissionSettings.enrolledInstructions,
     })
     .from(schema.schoolAdmissionSettings)
     .innerJoin(schema.schools, eq(schema.schools.id, schema.schoolAdmissionSettings.schoolId))
@@ -243,6 +244,7 @@ type SchoolSettingValues = Partial<
     | "reregistrationFee"
     | "acceptedInstructions"
     | "rejectedInstructions"
+    | "enrolledInstructions"
   >
 >;
 
@@ -269,9 +271,9 @@ export async function copySchoolSetup(db: Executor, fromCycleId: string, toCycle
   await db.execute(sql`
     insert into school_admission_settings
       (admission_cycle_id, school_id, fee_override, reregistration_fee, is_enabled,
-       accepted_instructions, rejected_instructions)
+       accepted_instructions, rejected_instructions, enrolled_instructions)
     select ${toCycleId}, school_id, fee_override, reregistration_fee, is_enabled,
-       accepted_instructions, rejected_instructions
+       accepted_instructions, rejected_instructions, enrolled_instructions
     from school_admission_settings where admission_cycle_id = ${fromCycleId}
   `);
   await db.execute(sql`

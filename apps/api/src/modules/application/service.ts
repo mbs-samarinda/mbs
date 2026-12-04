@@ -10,7 +10,6 @@ import {
   type ApplicationCommand,
   type ApplicationStage,
   type CommandPayload,
-  type Decision,
   type FamilyApplication,
   type FamilyApplicationSummary,
   type SchoolKey,
@@ -19,6 +18,7 @@ import type { Database, Transaction } from "@mbs/db";
 import { CHILDREN_PER_ACCOUNT, isSchoolKey } from "@mbs/school-config";
 
 import {
+  AlreadyHandledError,
   ConflictError,
   DuplicateApplicationError,
   OpenInEarlierCycleError,
@@ -27,16 +27,19 @@ import {
   IllegalTransitionError,
   isUniqueViolation,
   NotFoundError,
+  PartNotReadyError,
   RegistrationClosedError,
   StaleSequenceError,
   TooManyChildrenError,
 } from "../../errors.ts";
 import { findCycleById } from "../admission/repository.ts";
 import type { StaffContext } from "../auth/authorization.ts";
-import { findSchoolMessage } from "../decision/repository.ts";
+import { findSchoolMessage, type SchoolMessageKind } from "../decision/repository.ts";
 import { interviewCalendar } from "../interview/calendar.ts";
 import { findLiveInterviewId, loadForFamily } from "../interview/repository.ts";
 import { enqueueEventEmails, type OutboxSettings } from "../notification/outbox.ts";
+import { loadFamilyReregistration } from "../reregistration/family.ts";
+import { loadPartStates } from "../reregistration/parts.ts";
 import { formatRegistrationNumber } from "./registration-number.ts";
 import {
   countOtherChildren,
@@ -68,6 +71,7 @@ import {
 } from "./repository.ts";
 import {
   familyStage,
+  readsParts,
   requiredCommand,
   transition,
   TRANSITIONS,
@@ -89,13 +93,14 @@ export async function loadFamilyApplication(
   const found = await findApplicationForUser(db, applicationId, family.userId);
   if (!found) throw new NotFoundError("No such application.");
 
-  const outcome = RESULT_STAGES[found.stage];
-  const [cycle, documents, events, interview, schoolMessage] = await Promise.all([
+  const message = MESSAGE_STAGES[found.stage];
+  const [cycle, documents, events, interview, schoolMessage, reregistration] = await Promise.all([
     findCycleById(db, found.admissionCycleId),
     listPromisedDocuments(db, found.id, "REGISTRATION"),
     listFamilyVisibleEvents(db, found.id),
     found.stage === "INTERVIEW_SCHEDULED" ? familyInterview(db, found.id) : null,
-    outcome ? findSchoolMessage(db, found.id, outcome) : null,
+    message ? findSchoolMessage(db, found.id, message) : null,
+    loadFamilyReregistration(db, family, found.id),
   ]);
   return {
     ...toFamilySummary(found),
@@ -105,6 +110,7 @@ export async function loadFamilyApplication(
     resultPublishAt: cycle!.resultPublishAt.toISOString(),
     interview,
     schoolMessage,
+    reregistration,
     events: events.map(({ command, createdAt, actorType, payload }) => ({
       command: FamilyCommand.parse(command),
       at: createdAt.toISOString(),
@@ -114,10 +120,11 @@ export async function loadFamilyApplication(
   };
 }
 
-/** Where a published result leaves an application. The school's message belongs only there. */
-const RESULT_STAGES: Partial<Record<ApplicationStage, Decision>> = {
+/** Where a result or an enrollment leaves an application. The school's message belongs only there. */
+const MESSAGE_STAGES: Partial<Record<ApplicationStage, SchoolMessageKind>> = {
   [TRANSITIONS.PUBLISH_ACCEPTED.to]: "ACCEPTED",
   [TRANSITIONS.PUBLISH_NOT_ACCEPTED.to]: "NOT_ACCEPTED",
+  [TRANSITIONS.CONFIRM_ENROLLMENT.to]: "ENROLLED",
 };
 
 async function familyInterview(db: Database, applicationId: string) {
@@ -261,7 +268,7 @@ export async function submitApplication(
     });
 
     const registrationFee = cycle.feeOverride ?? cycle.defaultFee;
-    const result = transition(null, "SUBMIT", "FAMILY", null, registrationFee);
+    const result = transition(null, "SUBMIT", "FAMILY", { registrationFee });
     if (!result.ok) throw new IllegalTransitionError("SUBMIT is not allowed.");
 
     const seq = await nextRegistrationSeq(tx, input.cycleId, cycle.schoolId);
@@ -280,7 +287,7 @@ export async function submitApplication(
       throw error;
     });
 
-    await snapshotDocumentRequirements(tx, inserted.id, input.cycleId, cycle.schoolId);
+    await snapshotDocumentRequirements(tx, inserted, "REGISTRATION");
     await insertProfileVersion(tx, {
       applicationId: inserted.id,
       version: 1,
@@ -475,17 +482,17 @@ export async function runCommand(
 
     const required = requiredCommand(command);
     const newest = required ? await findNewestEventOf(tx, application.id, required) : null;
-    const result = transition(
-      application.stage,
-      command,
-      input.actor.type,
-      newest?.payload ?? null,
-    );
+    const parts = readsParts(command) ? await loadPartStates(tx, application.id) : undefined;
+    const result = transition(application.stage, command, input.actor.type, {
+      newestRequiredPayload: newest?.payload ?? null,
+      parts,
+    });
     if (!result.ok) {
       if (result.refusal === "ACTOR_NOT_ALLOWED") throw new ForbiddenError("Not allowed.");
       if (result.refusal === "REQUIREMENT_UNMET") {
         throw new IllegalTransitionError(`${command} does not match the newest ${required}.`);
       }
+      if (result.refusal === "PART_NOT_READY") throw new PartNotReadyError(parts!);
       throw new IllegalTransitionError(`${command} is not allowed at ${application.stage}.`);
     }
 
@@ -560,4 +567,36 @@ function isSameChild(stored: ApplicantProfile | undefined, form: ApplicantProfil
 
 function sameAsStored(stored: unknown, value: unknown) {
   return isDeepStrictEqual(stored, JSON.parse(JSON.stringify(value)));
+}
+
+export async function withdraw(
+  db: Database,
+  family: { userId: string },
+  input: { applicationId: string; idempotencyKey: string },
+  meta: RequestMeta,
+  outbox: OutboxSettings,
+) {
+  try {
+    await runCommand(
+      db,
+      {
+        applicationId: input.applicationId,
+        actor: { type: "FAMILY", userId: family.userId },
+        expectedSeq: null,
+        idempotencyKey: input.idempotencyKey,
+        meta,
+      },
+      "WITHDRAW",
+      outbox,
+      {
+        isRetry: async (earlier) => earlier.command === "WITHDRAW",
+        write: async () => COMMAND_PAYLOADS.WITHDRAW.parse({ payloadVersion: 1 }),
+      },
+    );
+  } catch (error) {
+    if (error instanceof IllegalTransitionError) {
+      throw new AlreadyHandledError("This application has already ended.");
+    }
+    throw error;
+  }
 }

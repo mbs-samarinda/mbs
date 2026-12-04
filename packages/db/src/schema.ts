@@ -108,6 +108,7 @@ export const schoolAdmissionSettings = pgTable(
     // Written once per cycle rather than retyped into every decision.
     acceptedInstructions: text("accepted_instructions"),
     rejectedInstructions: text("rejected_instructions"),
+    enrolledInstructions: text("enrolled_instructions"),
   },
   (table) => [unique().on(table.admissionCycleId, table.schoolId)],
 );
@@ -173,6 +174,32 @@ export const schoolAgreementVersions = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [unique().on(table.schoolId, table.version)],
+);
+
+/**
+ * A guardian typing their name under one version of a school's agreement.
+ * Append-only: the row says what was shown, so a later version never changes
+ * what an earlier family agreed to.
+ */
+export const agreementAcceptances = pgTable(
+  "agreement_acceptances",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    applicationId: uuid("application_id")
+      .notNull()
+      .references(() => applications.id),
+    agreementVersionId: uuid("agreement_version_id")
+      .notNull()
+      .references(() => schoolAgreementVersions.id),
+    typedName: text("typed_name").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("agreement_acceptances_application").on(table.applicationId, table.createdAt)],
 );
 
 export const staffRole = pgEnum("staff_role", STAFF_ROLES);
@@ -283,6 +310,9 @@ export const applications = pgTable(
     interviewMode: interviewMode("interview_mode"),
     nik: text("nik").notNull(),
     registrationFee: integer("registration_fee").notNull(),
+    // Copied when an accepted result is published. Null means the school had not
+    // set it yet, and the fee it sets later is the one owed.
+    reregistrationFee: integer("reregistration_fee"),
     lastEventSeq: integer("last_event_seq").notNull(),
     stageChangedAt: timestamp("stage_changed_at", { withTimezone: true }).notNull().defaultNow(),
     createdByUserId: text("created_by_user_id")

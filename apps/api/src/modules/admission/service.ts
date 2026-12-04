@@ -115,7 +115,7 @@ const SECTION_FIELDS: Record<SaveCycleInput["section"], readonly CycleField[]> =
   bank: ["bankName", "bankAccountNumber", "bankAccountHolder"],
   fees: ["defaultFee", "fee", "reregistrationFee"],
   documents: ["registrationDocuments", "reregistrationDocuments"],
-  messages: ["acceptedInstructions", "rejectedInstructions"],
+  messages: ["acceptedInstructions", "rejectedInstructions", "enrolledInstructions"],
   agreement: ["agreement"],
 };
 
@@ -298,6 +298,7 @@ async function writeSection(tx: Transaction, actor: StaffContext, input: SaveCyc
         await upsertSchoolSetting(tx, input.cycleId, schoolId(school.schoolKey), {
           acceptedInstructions: school.acceptedInstructions || null,
           rejectedInstructions: school.rejectedInstructions || null,
+          enrolledInstructions: school.enrolledInstructions || null,
         });
       }
       return;
@@ -428,6 +429,7 @@ async function readSchools(db: Executor, cycle: CycleRow): Promise<SchoolSetup[]
       reregistrationDocuments: documents(schoolKey, "REREGISTRATION"),
       acceptedInstructions: row?.acceptedInstructions ?? null,
       rejectedInstructions: row?.rejectedInstructions ?? null,
+      enrolledInstructions: row?.enrolledInstructions ?? null,
       agreement: agreement
         ? {
             id: agreement.id,
@@ -513,6 +515,7 @@ function fieldsOf(cycle: CycleRow, schools: readonly SchoolSetup[]): FieldValue[
           ["reregistrationDocuments", school.reregistrationDocuments],
           ["acceptedInstructions", school.acceptedInstructions],
           ["rejectedInstructions", school.rejectedInstructions],
+          ["enrolledInstructions", school.enrolledInstructions],
           ["agreement", school.agreement?.version ?? null],
         ] as const
       ).map(([field, value]) => ({ field, schoolKey: school.schoolKey, value })),

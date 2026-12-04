@@ -85,6 +85,8 @@ export const SchoolSetup = z.object({
   reregistrationDocuments: z.array(DocumentRequirement),
   acceptedInstructions: Instructions,
   rejectedInstructions: Instructions,
+  /** The welcome an enrolled family reads on its page and in the enrollment email. */
+  enrolledInstructions: Instructions,
   agreement: AgreementVersion.nullable(),
   agreementVersions: z.int().nonnegative(),
 });
@@ -108,6 +110,7 @@ export const CYCLE_FIELDS = [
   "reregistrationDocuments",
   "acceptedInstructions",
   "rejectedInstructions",
+  "enrolledInstructions",
   "agreement",
 ] as const;
 export const CycleField = z.enum(CYCLE_FIELDS);
@@ -203,6 +206,7 @@ export const SaveCycleInput = z.discriminatedUnion("section", [
         schoolKey: SchoolKey,
         acceptedInstructions: Instructions,
         rejectedInstructions: Instructions,
+        enrolledInstructions: Instructions,
       }),
     ),
   }),

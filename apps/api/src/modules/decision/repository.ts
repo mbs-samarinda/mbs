@@ -314,12 +314,21 @@ export async function lockDue(tx: Transaction, applicationId: string) {
   return row ?? null;
 }
 
+export type SchoolMessageKind = Decision | "ENROLLED";
+
+const MESSAGE_COLUMNS = {
+  ACCEPTED: schoolAdmissionSettings.acceptedInstructions,
+  NOT_ACCEPTED: schoolAdmissionSettings.rejectedInstructions,
+  ENROLLED: schoolAdmissionSettings.enrolledInstructions,
+} satisfies Record<SchoolMessageKind, unknown>;
+
 /** The school's words for this outcome, read when shown, so a fixed typo reaches every family. */
-export async function findSchoolMessage(db: Reader, applicationId: string, decision: Decision) {
-  const column =
-    decision === "ACCEPTED"
-      ? schoolAdmissionSettings.acceptedInstructions
-      : schoolAdmissionSettings.rejectedInstructions;
+export async function findSchoolMessage(
+  db: Reader,
+  applicationId: string,
+  kind: SchoolMessageKind,
+) {
+  const column = MESSAGE_COLUMNS[kind];
   const [row] = await db
     .select({ message: column })
     .from(applications)

@@ -13,7 +13,7 @@ export type EventMailInput = {
   reason: string | null;
   appUrl: string;
   interview: InterviewMail | null;
-  /** The school's words to an accepted or a not accepted family, set only on a result. */
+  /** The school's words for a result or an enrollment, set only on those. */
   schoolMessage: string | null;
 };
 
@@ -132,11 +132,15 @@ export const TEMPLATES: { [K in TemplateKey]: Template<TemplateInput<K>> } = {
     happened: `${childName} tercatat tidak hadir di wawancara.`,
     next: "Panitia akan membuat jadwal baru dan mengabari kamu lewat email.",
   })),
-  "result-accepted": eventTemplate(3, ({ childName, schoolKey, schoolMessage }) => ({
+  // Version 4: registrasi ulang exists, so the email says what it asks for.
+  "result-accepted": eventTemplate(4, ({ childName, schoolKey, schoolMessage }) => ({
     subject: `Selamat, ${childName} diterima`,
     happened: `Selamat, ${childName} diterima di ${schoolName(schoolKey)}.`,
-    details: messageLines(schoolKey, schoolMessage),
-    next: "Langkah berikutnya adalah daftar ulang. Caranya akan muncul di halaman status pendaftaran kamu.",
+    details: [
+      ...messageLines(schoolKey, schoolMessage),
+      "Langkah berikutnya adalah daftar ulang. Ada tiga bagian: bayar biaya daftar ulang, unggah dokumen daftar ulang, dan setujui ketentuan sekolah.",
+    ],
+    next: "Kamu bisa mengerjakan ketiganya di halaman status pendaftaran, dengan urutan mana saja.",
   })),
   "result-not-accepted": eventTemplate(2, ({ childName, schoolKey, schoolMessage }) => ({
     subject: "Hasil pendaftaran",
@@ -144,20 +148,49 @@ export const TEMPLATES: { [K in TemplateKey]: Template<TemplateInput<K>> } = {
     details: messageLines(schoolKey, schoolMessage),
     next: `Terima kasih sudah mendaftar. Kalau ada yang ingin kamu tanyakan, hubungi panitia PPDB ${schoolName(schoolKey)}.`,
   })),
-  "reregistration-received": eventTemplate(2, ({ childName }) => ({
-    subject: "Daftar ulang sudah kami terima",
-    happened: `Daftar ulang ${childName} sudah kami terima.`,
-    next: "Panitia akan memeriksanya. Kamu tidak perlu melakukan apa-apa dulu. Kami kabari lagi lewat email.",
+  "reregistration-payment-received": eventTemplate(1, ({ childName }) => ({
+    subject: "Bukti transfer daftar ulang sudah kami terima",
+    happened: `Bukti transfer biaya daftar ulang ${childName} sudah kami terima.`,
+    next: "Panitia akan memeriksanya. Sementara itu, kamu bisa mengerjakan bagian daftar ulang yang lain.",
   })),
-  "reregistration-needs-fix": eventTemplate(2, ({ childName }) => ({
-    subject: "Daftar ulang perlu diperbaiki",
-    happened: `Ada bagian daftar ulang ${childName} yang perlu diperbaiki.`,
-    next: "Kamu perlu memperbaiki bagian yang diminta, lalu mengirimnya lagi.",
+  "reregistration-payment-approved": eventTemplate(1, ({ childName }) => ({
+    subject: "Biaya daftar ulang sudah dikonfirmasi",
+    happened: `Biaya daftar ulang ${childName} sudah dikonfirmasi panitia.`,
+    next: "Bagian daftar ulang yang lain bisa kamu lihat di halaman status pendaftaran.",
   })),
-  enrolled: eventTemplate(1, ({ childName, schoolKey }) => ({
-    subject: `${childName} sudah resmi terdaftar`,
-    happened: `${childName} sudah resmi terdaftar sebagai siswa ${schoolName(schoolKey)}.`,
-    next: "Sekolah akan menghubungi kamu soal langkah berikutnya.",
+  "reregistration-payment-rejected": eventTemplate(1, ({ childName }) => ({
+    subject: "Bukti transfer daftar ulang perlu diunggah ulang",
+    happened: `Bukti transfer biaya daftar ulang ${childName} belum bisa dikonfirmasi panitia.`,
+    next: "Kamu perlu mengunggah ulang bukti transfer sesuai catatan di atas.",
+  })),
+  // Version 3: a registrasi ulang part is checked on its own, and this one is
+  // only the documents.
+  "reregistration-received": eventTemplate(3, ({ childName }) => ({
+    subject: "Dokumen daftar ulang sudah kami terima",
+    happened: `Dokumen daftar ulang ${childName} sudah kami terima.`,
+    next: "Panitia akan memeriksanya. Sementara itu, kamu bisa mengerjakan bagian daftar ulang yang lain.",
+  })),
+  "reregistration-needs-fix": eventTemplate(3, ({ childName }) => ({
+    subject: "Ada dokumen daftar ulang yang perlu diperbaiki",
+    happened: `Ada dokumen daftar ulang ${childName} yang perlu diperbaiki.`,
+    next: "Kamu cukup mengunggah ulang dokumen yang diminta. Dokumen lain tidak perlu diunggah lagi.",
+  })),
+  "reregistration-documents-verified": eventTemplate(1, ({ childName }) => ({
+    subject: "Dokumen daftar ulang sudah lengkap",
+    happened: `Dokumen daftar ulang ${childName} sudah diperiksa dan lengkap.`,
+    next: "Bagian daftar ulang yang lain bisa kamu lihat di halaman status pendaftaran.",
+  })),
+  "agreement-accepted": eventTemplate(1, ({ childName, schoolKey }) => ({
+    subject: "Ketentuan sekolah sudah kamu setujui",
+    happened: `Kamu sudah menyetujui ketentuan ${schoolName(schoolKey)} untuk ${childName}.`,
+    next: "Isi ketentuan yang kamu setujui tetap bisa dibaca di halaman status pendaftaran.",
+  })),
+  // Version 2: it carries the school's own welcome, set on the Periode screen.
+  enrolled: eventTemplate(2, ({ childName, schoolKey, schoolMessage }) => ({
+    subject: `${childName} sudah resmi jadi siswa`,
+    happened: `Selamat, ${childName} sudah resmi jadi siswa ${schoolName(schoolKey)}.`,
+    details: messageLines(schoolKey, schoolMessage),
+    next: `Kalau ada yang ingin kamu tanyakan, hubungi panitia PPDB ${schoolName(schoolKey)}.`,
   })),
   withdrawn: eventTemplate(1, ({ childName, schoolKey }) => ({
     subject: "Pendaftaran dibatalkan",

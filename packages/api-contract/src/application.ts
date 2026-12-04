@@ -8,6 +8,7 @@ import {
 import { z } from "zod";
 
 import { APPLICANT_RULES, type Rule } from "./applicant-rules.ts";
+import { FamilyReregistration } from "./reregistration.ts";
 import { DocumentRequirement, SchoolKey } from "./schemas.ts";
 
 export const ApplicationStage = z.enum(APPLICATION_STAGES);
@@ -74,19 +75,29 @@ export const COMMAND_PAYLOADS = {
   DECIDE: z.object({ ...v1, decision: z.enum(["ACCEPTED", "NOT_ACCEPTED"]) }),
   PUBLISH_ACCEPTED: z.object(v1),
   PUBLISH_NOT_ACCEPTED: z.object(v1),
+  /** Sends the registrasi ulang documents, as SUBMIT_DOCUMENTS sends the first ones. */
   SUBMIT_REREGISTRATION: z.object(v1),
+  /** Sends registrasi ulang documents back. Nothing else in registrasi ulang is sent back with it. */
   REQUEST_REREGISTRATION_FIX: z.object({ ...v1, reason: Reason }),
   CONFIRM_ENROLLMENT: z.object(v1),
   WITHDRAW: z.object({ ...v1, reason: Reason.optional() }),
   ADD_NOTE: z.object({ ...v1, note: Reason }),
   CHANGE_INTERVIEW_MODE: z.object({ ...v1, mode: InterviewMode }),
   EDIT_PROFILE: z.object({ ...v1, version: z.number().int().min(1) }),
+  UPLOAD_REREGISTRATION_PROOF: z.object(v1),
+  APPROVE_REREGISTRATION_PAYMENT: z.object(v1),
+  REJECT_REREGISTRATION_PAYMENT: z.object({ ...v1, reason: Reason }),
+  VERIFY_REREGISTRATION_DOCUMENTS: z.object(v1),
+  ACCEPT_AGREEMENT: z.object({ ...v1, acceptanceId: z.uuid(), version: z.int().min(1) }),
 } satisfies Record<ApplicationCommand, z.ZodType<{ payloadVersion: 1 }>>;
 
 export type CommandPayload<C extends ApplicationCommand> = z.infer<(typeof COMMAND_PAYLOADS)[C]>;
 
-/** EDIT_PROFILE is left out: `saveProfile` writes its payload from the profile itself. */
-export const AppliedCommand = ApplicationCommand.exclude(["EDIT_PROFILE"]);
+/**
+ * Left out because their payload points at a row written beside them:
+ * `saveProfile` writes the form, and `acceptAgreement` the acceptance.
+ */
+export const AppliedCommand = ApplicationCommand.exclude(["EDIT_PROFILE", "ACCEPT_AGREEMENT"]);
 export type AppliedCommand = z.infer<typeof AppliedCommand>;
 
 /** What a family may know. A decision stays hidden until it is published. */
@@ -139,8 +150,13 @@ export const FamilyApplication = FamilyApplicationSummary.extend({
   resultPublishAt: z.iso.datetime(),
   /** Set while an interview time is waiting for the family. */
   interview: FamilyInterview.nullable(),
-  /** The school's words to an accepted or a not accepted family. Null before the result is out. */
+  /**
+   * The school's words for the result, or its welcome once the child is
+   * enrolled. Null before the result is out.
+   */
   schoolMessage: z.string().nullable(),
+  /** Set from the accepted result on. */
+  reregistration: FamilyReregistration.nullable(),
   /** Oldest first. */
   events: z.array(FamilyEvent),
 });

@@ -1,12 +1,13 @@
-import { DOCUMENT_QUEUE_PAGE_SIZE, type SchoolKey } from "@mbs/api-contract";
+import { DOCUMENT_QUEUE_PAGE_SIZE, type DocumentStage, type SchoolKey } from "@mbs/api-contract";
 import { schema, type Database, type Transaction } from "@mbs/db";
-import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, or, sql } from "drizzle-orm";
 
 import {
   fromPastCycle,
   inCommitteeScope,
   pastCycleName,
 } from "../application/committee-repository.ts";
+import { newestPartStep } from "../reregistration/parts.ts";
 
 type Reader = Database | Transaction;
 
@@ -98,7 +99,7 @@ export async function findApplicationForStaff(
  * What the application was asked for when it was created, never what the cycle
  * asks for today. Required first, so both screens read in the same order.
  */
-export async function listRequirements(tx: Reader, applicationId: string) {
+export async function listRequirements(tx: Reader, applicationId: string, stage: DocumentStage) {
   return tx
     .select({
       type: applicationDocumentRequirements.type,
@@ -108,7 +109,7 @@ export async function listRequirements(tx: Reader, applicationId: string) {
     .where(
       and(
         eq(applicationDocumentRequirements.applicationId, applicationId),
-        eq(applicationDocumentRequirements.stage, "REGISTRATION"),
+        eq(applicationDocumentRequirements.stage, stage),
       ),
     )
     .orderBy(
@@ -118,7 +119,7 @@ export async function listRequirements(tx: Reader, applicationId: string) {
 }
 
 /** Every upload for one application, oldest first, with the review it carries. */
-export async function listUploads(tx: Reader, applicationId: string) {
+export async function listUploads(tx: Reader, applicationId: string, stage: DocumentStage) {
   return tx
     .select({
       id: applicationDocuments.id,
@@ -137,7 +138,7 @@ export async function listUploads(tx: Reader, applicationId: string) {
     .where(
       and(
         eq(applicationDocuments.applicationId, applicationId),
-        eq(applicationDocuments.stage, "REGISTRATION"),
+        eq(applicationDocuments.stage, stage),
       ),
     )
     .orderBy(asc(applicationDocuments.createdAt));
@@ -178,12 +179,23 @@ export async function listWaitingApplications(
   schoolKeys: readonly SchoolKey[],
   page: number,
 ) {
-  const waiting = and(inCommitteeScope(schoolKeys), inArray(applications.stage, [...DESK_STAGES]));
+  const sent = newestPartStep("DOCUMENTS");
+  const reregistration = and(
+    eq(applications.stage, "REREGISTRATION"),
+    sql`${sent.command} = 'SUBMIT_REREGISTRATION'`,
+  );
+  const waiting = and(
+    inCommitteeScope(schoolKeys),
+    or(inArray(applications.stage, [...DESK_STAGES]), reregistration),
+  );
+  const waitingSince = sql<Date>`case when ${applications.stage} = 'REREGISTRATION'
+    then ${sent.at} else ${applications.stageChangedAt} end`.mapWith(applications.stageChangedAt);
   const documentCount = sql<number>`(
     select count(distinct ${applicationDocuments.type})::int
     from ${applicationDocuments}
     where ${applicationDocuments.applicationId} = ${applications.id}
-      and ${applicationDocuments.stage} = 'REGISTRATION'
+      and ${applicationDocuments.stage} = case when ${applications.stage} = 'REREGISTRATION'
+        then 'REREGISTRATION'::document_stage else 'REGISTRATION'::document_stage end
   )`;
 
   const [[totals], rows] = await Promise.all([
@@ -202,7 +214,7 @@ export async function listWaitingApplications(
         registrationNumber: applications.registrationNumber,
         schoolKey: schools.key,
         stage: applications.stage,
-        waitingSince: applications.stageChangedAt,
+        waitingSince,
         childName: newestProfile("childFullName"),
         pastCycle: pastCycleName,
         documentCount,
@@ -210,7 +222,7 @@ export async function listWaitingApplications(
       .from(applications)
       .innerJoin(schools, eq(schools.id, applications.schoolId))
       .where(waiting)
-      .orderBy(asc(applications.stageChangedAt))
+      .orderBy(asc(waitingSince))
       .limit(DOCUMENT_QUEUE_PAGE_SIZE)
       .offset((page - 1) * DOCUMENT_QUEUE_PAGE_SIZE),
   ]);

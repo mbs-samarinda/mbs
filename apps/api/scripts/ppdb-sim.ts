@@ -18,7 +18,10 @@ import { z } from "zod";
 
 import { loadConfig } from "../src/config/env.ts";
 import { PublishedError } from "../src/errors.ts";
-import { listSchoolKeysTakingPart } from "../src/modules/admission/repository.ts";
+import {
+  listNewestAgreements,
+  listSchoolKeysTakingPart,
+} from "../src/modules/admission/repository.ts";
 import {
   createAdmissionCycle,
   listAdmissionCycles,
@@ -34,6 +37,9 @@ import {
 import { TRANSITIONS, isEndStage } from "../src/modules/application/stages.ts";
 import { createStaffAuth, sessionCookie } from "../src/modules/auth/auth.ts";
 import type { StaffContext } from "../src/modules/auth/authorization.ts";
+import { loadPartStates } from "../src/modules/reregistration/parts.ts";
+import { promiseReregistration } from "../src/modules/reregistration/repository.ts";
+import { acceptAgreement, loadAgreementPage } from "../src/modules/reregistration/service.ts";
 import { ensureBootstrapAdministrator } from "../src/modules/staff/bootstrap.ts";
 
 const DAY = 86_400_000;
@@ -72,7 +78,20 @@ const SAMPLE_PAYLOADS: { [C in AppliedCommand]: CommandPayload<C> } = {
   WITHDRAW: { payloadVersion: 1 },
   ADD_NOTE: { payloadVersion: 1, note: "Catatan dari simulator." },
   CHANGE_INTERVIEW_MODE: { payloadVersion: 1, mode: "ONLINE" },
+  UPLOAD_REREGISTRATION_PROOF: { payloadVersion: 1 },
+  APPROVE_REREGISTRATION_PAYMENT: { payloadVersion: 1 },
+  REJECT_REREGISTRATION_PAYMENT: { payloadVersion: 1, reason: "Nominal transfer kurang." },
+  VERIFY_REREGISTRATION_DOCUMENTS: { payloadVersion: 1 },
 };
+
+/** The steps each part needs before enrolling, by the state it is in. */
+const FINISH_PART = {
+  PAYMENT: ["UPLOAD_REREGISTRATION_PROOF", "APPROVE_REREGISTRATION_PAYMENT"],
+  DOCUMENTS: ["SUBMIT_REREGISTRATION", "VERIFY_REREGISTRATION_DOCUMENTS"],
+} as const satisfies Record<"PAYMENT" | "DOCUMENTS", readonly AppliedCommand[]>;
+
+const SIM_AGREEMENT =
+  "Orang tua/wali dan siswa mengikuti tata tertib sekolah dan asrama yang berlaku.\n\nBiaya yang sudah dibayar tidak dikembalikan jika siswa keluar sebelum tahun ajaran selesai.";
 
 const FIRST_NAMES = ["Aisyah", "Fatimah", "Rizki", "Hasan", "Nadia", "Umar", "Zahra", "Bilal"];
 const LAST_NAMES = ["Putri", "Ramadhani", "Pratama", "Saputra", "Hidayat", "Lestari"];
@@ -277,7 +296,7 @@ async function setCycle(db: Database, state: z.infer<typeof CycleState>, args: A
     schools: SCHOOL_KEYS.map((schoolKey) => ({
       schoolKey,
       feeOverride: null,
-      reregistrationFee: null,
+      reregistrationFee: 2_500_000,
     })),
   });
   await fillWhatOpeningNeeds(db, cycleId, args.off);
@@ -306,9 +325,83 @@ async function fillWhatOpeningNeeds(db: Database, cycleId: string, off: readonly
         { type: "AKTA_KELAHIRAN", required: true },
         { type: "IJAZAH", required: false },
       ],
-      reregistration: [],
+      reregistration: [{ type: "IJAZAH", required: true }],
     })),
   });
+  // Only where none exists, so a version an administrator wrote stays the newest.
+  const written = new Set((await listNewestAgreements(db)).map((row) => row.schoolKey));
+  const missing = SCHOOL_KEYS.filter((key) => !off.includes(key) && !written.has(key));
+  if (missing.length > 0) {
+    await saveCycleSection(db, SIM_STAFF, {
+      section: "agreement",
+      cycleId,
+      schools: missing.map((schoolKey) => ({ schoolKey, body: SIM_AGREEMENT })),
+    });
+  }
+}
+
+/**
+ * Walks every part that still waits to done, as a family and the committee
+ * would. The documents and the proof are steps without files, as everywhere in
+ * the simulator; the agreement is accepted for real, because its step needs the
+ * row it points at.
+ */
+async function finishReregistration(
+  db: Database,
+  application: { id: string; createdByUserId: string },
+  key: (step: string) => string,
+  record: (result: { replayed: boolean; event: { seq: number } }) => void,
+  seq: () => number,
+) {
+  const parts = await loadPartStates(db, application.id);
+  for (const part of ["PAYMENT", "DOCUMENTS"] as const) {
+    if (parts[part] === "DONE") continue;
+    for (const command of FINISH_PART[part].slice(parts[part] === "SENT" ? 1 : 0)) {
+      // oxlint-disable-next-line eslint/no-await-in-loop
+      const result = await timed(command, () =>
+        applyCommand(
+          db,
+          {
+            command,
+            payload: SAMPLE_PAYLOADS[command],
+            applicationId: application.id,
+            actor: actorFor(command, application.createdByUserId),
+            expectedSeq: seq(),
+            idempotencyKey: key(command),
+          },
+          outbox,
+        ),
+      );
+      record(result);
+    }
+  }
+  if (parts.AGREEMENT === "DUE") {
+    const page = await loadAgreementPage(
+      db,
+      { userId: application.createdByUserId },
+      application.id,
+    );
+    if (!page.agreement) throw new Error("The school has no agreement to accept.");
+    await timed("ACCEPT_AGREEMENT", () =>
+      acceptAgreement(
+        db,
+        { userId: application.createdByUserId },
+        {
+          applicationId: application.id,
+          agreementVersionId: page.agreement!.id,
+          typedName: "Wali simulasi",
+          idempotencyKey: randomUUID(),
+        },
+        {},
+        outbox,
+      ),
+    );
+    const [after] = await db
+      .select({ seq: schema.applications.lastEventSeq })
+      .from(schema.applications)
+      .where(eq(schema.applications.id, application.id));
+    record({ replayed: false, event: { seq: after!.seq } });
+  }
 }
 
 async function takingPart(db: Database, cycleId: string) {
@@ -395,6 +488,10 @@ async function walk(db: Database, args: Args) {
       }
 
       for (const [step, command] of path.entries()) {
+        if (command === "CONFIRM_ENROLLMENT") {
+          // oxlint-disable-next-line eslint/no-await-in-loop
+          await finishReregistration(db, submitted.application, key, record, () => seq);
+        }
         // A board of only accepted children hides half of it, so every fourth one is not.
         const notAccepted =
           path[step + 1] === "PUBLISH_NOT_ACCEPTED" ||
@@ -419,6 +516,10 @@ async function walk(db: Database, args: Args) {
           ),
         );
         record(result);
+        if (command === "PUBLISH_ACCEPTED") {
+          // oxlint-disable-next-line eslint/no-await-in-loop
+          await db.transaction((tx) => promiseReregistration(tx, submitted.application));
+        }
       }
 
       written += newRows;

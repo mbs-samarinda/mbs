@@ -1,10 +1,13 @@
-import { PAYMENT_DECISIONS, PROOF_CONTENT_TYPES } from "@mbs/school-config";
+import { PAYMENT_DECISIONS, PAYMENT_PURPOSES, PROOF_CONTENT_TYPES } from "@mbs/school-config";
 import { z } from "zod";
 
 import { COMMAND_PAYLOADS, FamilyStage } from "./application.ts";
 import { SchoolKey } from "./schemas.ts";
 
 const At = z.iso.datetime();
+
+export const PaymentPurpose = z.enum(PAYMENT_PURPOSES);
+export type PaymentPurpose = z.infer<typeof PaymentPurpose>;
 
 export const PaymentDecision = z.enum(PAYMENT_DECISIONS);
 export type PaymentDecision = z.infer<typeof PaymentDecision>;
@@ -44,11 +47,18 @@ export const PaymentPage = z.object({
   registrationNumber: z.string(),
   schoolKey: SchoolKey,
   stage: FamilyStage,
-  /** Copied at registration, so a later fee change never moves it. */
-  amountDue: z.int().nonnegative(),
+  /** The registration fee, or the registrasi ulang fee once the child is accepted. */
+  purpose: PaymentPurpose,
+  /**
+   * Copied when it became owed, so a later fee change never moves it. Null only
+   * for a registrasi ulang fee the school has not set.
+   */
+  amountDue: z.int().nonnegative().nullable(),
+  /** Whether a proof may be sent now. */
+  canSend: z.boolean(),
   /** Null while an administrator has not filled the cycle's bank account in. */
   account: StoredBankAccount.nullable(),
-  /** Newest first. */
+  /** This purpose's, newest first. */
   attempts: z.array(PaymentAttempt),
 });
 export type PaymentPage = z.infer<typeof PaymentPage>;
@@ -84,6 +94,7 @@ export type ListWaitingProofsInput = z.infer<typeof ListWaitingProofsInput>;
 
 export const WaitingProof = z.object({
   paymentId: z.uuid(),
+  purpose: PaymentPurpose,
   applicationId: z.uuid(),
   childName: z.string(),
   registrationNumber: z.string(),
@@ -112,6 +123,7 @@ export type PaymentRef = z.infer<typeof PaymentRef>;
 
 export const ProofToReview = z.object({
   paymentId: z.uuid(),
+  purpose: PaymentPurpose,
   applicationId: z.uuid(),
   childName: z.string(),
   registrationNumber: z.string(),

@@ -52,6 +52,14 @@ import {
   sendProofProcedure,
 } from "./modules/payment/procedures.ts";
 import {
+  acceptAgreementProcedure,
+  enrollProcedure,
+  exportEnrolledProcedure,
+  getAgreementProcedure,
+  reregistrationBoardProcedure,
+  withdrawProcedure,
+} from "./modules/reregistration/procedures.ts";
+import {
   createStaffProcedure,
   getMeProcedure,
   listStaffProcedure,
@@ -71,6 +79,11 @@ export const router = {
       list: listFamilyApplicationsProcedure,
       get: getFamilyApplicationProcedure,
       submit: submitApplicationProcedure,
+      withdraw: withdrawProcedure,
+    },
+    reregistration: {
+      agreement: getAgreementProcedure,
+      accept: acceptAgreementProcedure,
     },
     payments: {
       get: getPaymentPageProcedure,
@@ -122,6 +135,11 @@ export const router = {
       list: listDecisionsProcedure,
       open: openDecisionProcedure,
       decide: decideProcedure,
+    },
+    reregistration: {
+      board: reregistrationBoardProcedure,
+      enroll: enrollProcedure,
+      exportEnrolled: exportEnrolledProcedure,
     },
   },
   admin: {

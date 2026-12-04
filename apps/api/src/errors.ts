@@ -1,4 +1,4 @@
-import type { DocumentType, SetupGap } from "@mbs/api-contract";
+import type { DocumentType, PartStates, SetupGap } from "@mbs/api-contract";
 
 /**
  * Transport-independent domain errors. Services throw these; the oRPC boundary
@@ -52,6 +52,7 @@ export class ConflictError extends Error {
     | "NOT_STARTED"
     | "PUBLISHED"
     | "PUBLISH_TIME_PASSED"
+    | "AGREEMENT_CHANGED"
     | "ALREADY_HANDLED" = "CONFLICT";
   /** What the screen needs to explain the refusal, in the shape the contract declares. */
   readonly data: unknown = undefined;
@@ -120,6 +121,21 @@ export class PublishTimePassedError extends ConflictError {
 }
 
 export class IllegalTransitionError extends ConflictError {}
+
+/** A registrasi ulang step that its part, or enrolling that the other parts, does not allow yet. */
+export class PartNotReadyError extends IllegalTransitionError {
+  readonly parts: PartStates;
+
+  constructor(parts: PartStates) {
+    super("A registrasi ulang part is not ready for this.");
+    this.parts = parts;
+  }
+}
+
+/** The family read a version of the agreement that is no longer the newest. */
+export class AgreementChangedError extends ConflictError {
+  override readonly code = "AGREEMENT_CHANGED";
+}
 
 export class StaleSequenceError extends ConflictError {}
 

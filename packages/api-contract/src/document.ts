@@ -2,7 +2,7 @@ import { DOCUMENT_CONTENT_TYPES, DOCUMENT_DECISIONS } from "@mbs/school-config";
 import { z } from "zod";
 
 import { COMMAND_PAYLOADS, FamilyStage, InterviewMode } from "./application.ts";
-import { DocumentType, SchoolKey } from "./schemas.ts";
+import { DocumentStage, DocumentType, SchoolKey } from "./schemas.ts";
 
 const At = z.iso.datetime();
 
@@ -57,6 +57,11 @@ export const DocumentsPage = z.object({
   registrationNumber: z.string(),
   schoolKey: SchoolKey,
   stage: FamilyStage,
+  /** Registration's documents, or registrasi ulang's once the child is accepted. */
+  round: DocumentStage,
+  /** Whether the family may upload and send now. */
+  canSend: z.boolean(),
+  /** Asked for only with the registration documents. */
   interviewMode: InterviewMode.nullable(),
   /** In the order the cycle asks for them, required first. */
   documents: z.array(FamilyDocument),
@@ -108,14 +113,20 @@ export const DOCUMENT_QUEUE_PAGE_SIZE = 50;
 export const ListWaitingDocumentsInput = z.object({ page: z.int().min(1) });
 export type ListWaitingDocumentsInput = z.infer<typeof ListWaitingDocumentsInput>;
 
-/** The desk holds both jobs, so a row says which one it is waiting for. */
+/**
+ * The desk holds both jobs, so a row says which one it is waiting for.
+ * REREGISTRATION is a check of registrasi ulang documents.
+ */
+export const DeskStage = z.enum(["DOCUMENTS_REVIEW", "SCREENING", "REREGISTRATION"]);
+export type DeskStage = z.infer<typeof DeskStage>;
+
 export const WaitingApplication = z.object({
   applicationId: z.uuid(),
   childName: z.string(),
   registrationNumber: z.string(),
   schoolKey: SchoolKey,
-  stage: z.enum(["DOCUMENTS_REVIEW", "SCREENING"]),
-  /** When it reached that stage. The queue runs oldest first. */
+  stage: DeskStage,
+  /** When it reached that stage, or when registrasi ulang documents were sent. The queue runs oldest first. */
   waitingSince: At,
   documentCount: z.int().nonnegative(),
   pastCycle: z.string().nullable(),
@@ -156,7 +167,7 @@ export const ApplicationToReview = z.object({
   guardianName: z.string(),
   registrationNumber: z.string(),
   schoolKey: SchoolKey,
-  stage: z.enum(["DOCUMENTS_REVIEW", "SCREENING"]),
+  stage: DeskStage,
   interviewMode: InterviewMode.nullable(),
   documents: z.array(DocumentToReview),
   /** How long every `url` lasts, so the desk asks again before they die. */
