@@ -42,3 +42,4 @@ Each feature file starts with an H1 and one paragraph about what the user sees. 
 - [CMS publish](./cms-publish.md): an editor changes content in Strapi, publishes, and the profile site shows it without waiting out the cache.
 - [Interviews](./interviews.md): the committee's Wawancara desk, scheduling one child or many, reschedules, attendance and notes, and the interview card on the family's status page.
 - [Decisions](./decisions.md): the committee's Keputusan board, first decisions, changes, the publish at the set time with its emails, decisions after it, the principal's read-only view, and the family's result page.
+- [Registrasi ulang](./reregistration.md): the family's three parts (fee, documents, agreement) in any order, the committee's Daftar ulang board with its checks, enrolling one or many, the CSV export, withdrawing, and the welcome after enrollment.
