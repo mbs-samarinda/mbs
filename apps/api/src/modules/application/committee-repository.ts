@@ -67,11 +67,18 @@ export const currentCycleId = sql`(
 /** True for an application the current cycle did not register. */
 export const fromPastCycle = ne(applications.admissionCycleId, currentCycleId);
 
+const currentCycleOpenAt = sql`(
+  select ${admissionCycles.registrationOpenAt} from ${admissionCycles}
+  where ${admissionCycles.id} = ${currentCycleId}
+)`;
+
 /**
  * What the committee may read and act on: its own schools, in the current cycle,
  * plus whatever an earlier cycle left unfinished. A child the committee never
  * finished does not disappear the day a new cycle opens. One that did finish
- * stays out of reach while how long that data is kept is undecided (UU PDP).
+ * stays out of reach while how long that data is kept is undecided (UU PDP),
+ * except a child enrolled since the current cycle opened: this cycle's
+ * committee finished it, and the school's enrolled list needs it.
  *
  * Every committee read and every staff write goes through this, the payment
  * queue included, so a row that shows up can always be acted on.
@@ -82,6 +89,10 @@ export function inCommitteeScope(schoolKeys: readonly SchoolKey[]) {
     or(
       eq(applications.admissionCycleId, currentCycleId),
       notInArray(applications.stage, [...END_STAGES]),
+      and(
+        eq(applications.stage, "ENROLLED"),
+        sql`${applications.stageChangedAt} >= ${currentCycleOpenAt}`,
+      ),
     ),
   );
 }

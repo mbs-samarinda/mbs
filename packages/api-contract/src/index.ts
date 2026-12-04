@@ -26,6 +26,7 @@ import {
   CycleSetup,
   NotReady,
   SaveCycleInput,
+  StillReregistering,
 } from "./cycle-setup.ts";
 import {
   ApplicationDecision,
@@ -330,13 +331,18 @@ export const contract = {
           PUBLISHED: { status: 409 },
           IN_THE_PAST: { status: 409 },
         }),
-      /** OPEN is refused until every gap that blocks opening is filled. */
+      /**
+       * OPEN is refused until every gap that blocks opening is filled. ARCHIVED
+       * is refused while a child still re-registers, because an archived cycle
+       * is read-only and its fee and documents could no longer be set.
+       */
       setStatus: oc
         .input(SetCycleStatusInput)
         .output(AdmissionCycle)
         .errors({
           NOT_READY: { status: 409, data: NotReady },
           ANOTHER_CYCLE_OPEN: { status: 409 },
+          STILL_REREGISTERING: { status: 409, data: StillReregistering },
         }),
     },
     agreements: {

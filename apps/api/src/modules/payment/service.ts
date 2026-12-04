@@ -123,6 +123,7 @@ export async function loadPaymentPage(
     attempts: await Promise.all(
       attempts.toReversed().map(async (attempt) => ({
         id: attempt.id,
+        amountDue: attempt.amountDue,
         sentAt: attempt.sentAt.toISOString(),
         file: ProofFile.parse({ contentType: attempt.contentType, byteSize: attempt.byteSize }),
         url: await files.signDownload(attempt),

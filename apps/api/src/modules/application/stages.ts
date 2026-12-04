@@ -352,7 +352,9 @@ export type PartFacts = {
   newest: Partial<Record<ReregistrationPart, ApplicationCommand>>;
   /** Null while the school has not set it. */
   fee: number | null;
-  /** Required registrasi ulang documents. Optional ones alone ask nothing of the family. */
+  /** Registrasi ulang documents the school lists, optional ones included. */
+  documentsListed: number;
+  /** Required ones. Optional ones alone ask nothing of the family. */
   documentsAsked: number;
   hasAgreement: boolean;
 };
@@ -360,7 +362,8 @@ export type PartFacts = {
 /**
  * Each part is the state its newest step left it in. Before any step, a part
  * the school does not ask for is done, and one it has not set up yet waits on
- * the school.
+ * the school. An empty document list counts as not set up, not as asking
+ * nothing, so a forgotten list holds enrolling back.
  */
 export function partStates(facts: PartFacts): PartStates {
   const moved = (part: ReregistrationPart) => {
@@ -370,7 +373,9 @@ export function partStates(facts: PartFacts): PartStates {
   return {
     PAYMENT:
       moved("PAYMENT") ?? (facts.fee === null ? "UNAVAILABLE" : facts.fee === 0 ? "DONE" : "DUE"),
-    DOCUMENTS: moved("DOCUMENTS") ?? (facts.documentsAsked === 0 ? "DONE" : "DUE"),
+    DOCUMENTS:
+      moved("DOCUMENTS") ??
+      (facts.documentsListed === 0 ? "UNAVAILABLE" : facts.documentsAsked === 0 ? "DONE" : "DUE"),
     AGREEMENT: moved("AGREEMENT") ?? (facts.hasAgreement ? "DUE" : "UNAVAILABLE"),
   };
 }

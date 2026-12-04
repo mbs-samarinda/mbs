@@ -20,6 +20,8 @@ export type ProofFile = z.infer<typeof ProofFile>;
 
 export const PaymentAttempt = z.object({
   id: z.uuid(),
+  /** What was owed when this proof was sent, which a fee set later does not move. */
+  amountDue: z.int().nonnegative(),
   sentAt: At,
   file: ProofFile,
   /** Signed and short-lived, so the family can see what it sent. Its own file. */

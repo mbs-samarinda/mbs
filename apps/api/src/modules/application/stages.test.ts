@@ -233,7 +233,13 @@ describe("a school that charges nothing", () => {
 });
 
 describe("registrasi ulang parts", () => {
-  const fresh = { newest: {}, fee: 2_500_000, documentsAsked: 2, hasAgreement: true };
+  const fresh = {
+    newest: {},
+    fee: 2_500_000,
+    documentsListed: 3,
+    documentsAsked: 2,
+    hasAgreement: true,
+  };
 
   it("starts every part on the family", () => {
     expect(partStates(fresh)).toEqual({ PAYMENT: "DUE", DOCUMENTS: "DUE", AGREEMENT: "DUE" });
@@ -246,11 +252,16 @@ describe("registrasi ulang parts", () => {
     });
   });
 
-  it("waits on the school for a fee or an agreement it has not set", () => {
-    expect(partStates({ ...fresh, fee: null, hasAgreement: false })).toMatchObject({
-      PAYMENT: "UNAVAILABLE",
-      AGREEMENT: "UNAVAILABLE",
-    });
+  it("waits on the school for a fee, documents or an agreement it has not set", () => {
+    expect(
+      partStates({
+        ...fresh,
+        fee: null,
+        documentsListed: 0,
+        documentsAsked: 0,
+        hasAgreement: false,
+      }),
+    ).toEqual({ PAYMENT: "UNAVAILABLE", DOCUMENTS: "UNAVAILABLE", AGREEMENT: "UNAVAILABLE" });
   });
 
   it("reads each part from its newest step", () => {

@@ -43,6 +43,7 @@ export class ConflictError extends Error {
     | "IDEMPOTENCY_KEY_REUSED"
     | "NOT_READY"
     | "ANOTHER_CYCLE_OPEN"
+    | "STILL_REREGISTERING"
     | "EMAIL_TAKEN"
     | "LAST_ADMINISTRATOR"
     | "UPLOAD_INCOMPLETE"
@@ -70,6 +71,16 @@ export class NotReadyError extends ConflictError {
 
 export class AnotherCycleOpenError extends ConflictError {
   override readonly code = "ANOTHER_CYCLE_OPEN";
+}
+
+export class StillReregisteringError extends ConflictError {
+  override readonly code = "STILL_REREGISTERING";
+  override readonly data: { count: number };
+
+  constructor(count: number) {
+    super("Children of this cycle are still re-registering.");
+    this.data = { count };
+  }
 }
 
 export class EmailTakenError extends ConflictError {

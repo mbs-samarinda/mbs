@@ -32,6 +32,7 @@ import {
 
 import {
   AlreadyHandledError,
+  ConflictError,
   DocumentsIncompleteError,
   ForbiddenError,
   IllegalTransitionError,
@@ -431,10 +432,34 @@ export async function openApplicationDocuments(
   };
 }
 
+const UNSENT_REASON = "Sekolah baru meminta dokumen ini. Kirimkan juga.";
+
+/**
+ * Required registrasi ulang types with no upload. Registration's list is copied
+ * when the family applies, but registrasi ulang's may be set late and grow
+ * after the family sent, so a check can find one the family never could send.
+ */
+async function unsentRequired(
+  db: Database | Transaction,
+  applicationId: string,
+  round: DocumentStage,
+): Promise<DocumentType[]> {
+  if (round === "REGISTRATION") return [];
+  const [requirements, uploads] = await Promise.all([
+    listRequirements(db, applicationId, round),
+    listUploads(db, applicationId, round),
+  ]);
+  const sent = new Set(uploads.map((upload) => upload.type));
+  return requirements
+    .filter((requirement) => requirement.required && !sent.has(requirement.type))
+    .map((requirement) => requirement.type);
+}
+
 /**
  * The whole sitting in one call. Any fix sends the application back together,
  * so a family is asked once rather than after each document, and all-verified
- * moves it to screening.
+ * moves it to screening. A required document never sent counts as a fix, so
+ * the part cannot be done without it and the family gets to send it.
  */
 export async function sendDocumentResult(
   db: Database,
@@ -447,9 +472,11 @@ export async function sendDocumentResult(
   if (!application) throw new NotFoundError("No such application.");
 
   const round = roundOf(application.stage);
-  const command = input.marks.some((mark) => mark.decision === "NEEDS_FIX")
-    ? COMMANDS[round].fix
-    : COMMANDS[round].verify;
+  const unsent = await unsentRequired(db, application.id, round);
+  const command =
+    unsent.length > 0 || input.marks.some((mark) => mark.decision === "NEEDS_FIX")
+      ? COMMANDS[round].fix
+      : COMMANDS[round].verify;
 
   await asAlreadyHandled(async () => {
     await runCommand(
@@ -489,6 +516,12 @@ export async function sendDocumentResult(
               "Some documents on this application were left undecided.",
             );
           }
+          if (
+            command === COMMANDS[round].verify &&
+            (await unsentRequired(tx, application.id, round)).length > 0
+          ) {
+            throw new ConflictError("The school asked for another document just now.");
+          }
           for (const mark of input.marks) {
             await insertDocumentReview(tx, {
               documentId: mark.documentId,
@@ -501,7 +534,7 @@ export async function sendDocumentResult(
           return command === COMMANDS[round].fix
             ? COMMAND_PAYLOADS[command].parse({
                 payloadVersion: 1,
-                reason: fixReason(input.marks, typeOf),
+                reason: fixReason(input.marks, typeOf, unsent),
               })
             : COMMAND_PAYLOADS[command].parse({ payloadVersion: 1 });
         },
@@ -519,15 +552,18 @@ export async function sendDocumentResult(
 function fixReason(
   marks: readonly { documentId: string; decision: string; reason?: string | undefined }[],
   typeOf: ReadonlyMap<string, DocumentType>,
+  unsent: readonly DocumentType[],
 ) {
-  const note = marks
-    .filter((mark) => mark.decision === "NEEDS_FIX" && mark.reason?.trim())
-    .map((mark) => {
-      const type = typeOf.get(mark.documentId);
-      const label = type ? DOCUMENT_LABELS[type] : "Dokumen";
-      return `${label}: ${mark.reason!.trim()}`;
-    })
-    .join("\n\n");
+  const note = [
+    ...marks
+      .filter((mark) => mark.decision === "NEEDS_FIX" && mark.reason?.trim())
+      .map((mark) => {
+        const type = typeOf.get(mark.documentId);
+        const label = type ? DOCUMENT_LABELS[type] : "Dokumen";
+        return `${label}: ${mark.reason!.trim()}`;
+      }),
+    ...unsent.map((type) => `${DOCUMENT_LABELS[type]}: ${UNSENT_REASON}`),
+  ].join("\n\n");
   return note.length <= REASON_MAX ? note : `${note.slice(0, REASON_MAX - 1).trimEnd()}…`;
 }
 

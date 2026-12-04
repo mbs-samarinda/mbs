@@ -2,8 +2,14 @@ import { createDatabase, schema, type Database } from "@mbs/db";
 import { and, desc, eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
-import { AgreementChangedError, AlreadyHandledError, NotFoundError } from "../../errors.ts";
+import {
+  AgreementChangedError,
+  AlreadyHandledError,
+  NotFoundError,
+  StillReregisteringError,
+} from "../../errors.ts";
 import { resetTables } from "../../test/reset.ts";
+import { setAdmissionCycleStatus } from "../admission/service.ts";
 import {
   applyCommand,
   loadFamilyApplication,
@@ -339,6 +345,30 @@ describe("publishing an acceptance", () => {
   });
 });
 
+describe("a fee the school sets after publishing", () => {
+  it("reaches the family, while other schools have fees of their own", async () => {
+    const [smk] = await db.select().from(schema.schools).where(eq(schema.schools.key, "smk"));
+    await db
+      .insert(schema.schoolAdmissionSettings)
+      .values({ admissionCycleId: cycleId, schoolId: smk!.id, reregistrationFee: 1_000_000 });
+    await db
+      .update(schema.schoolAdmissionSettings)
+      .set({ reregistrationFee: null })
+      .where(eq(schema.schoolAdmissionSettings.schoolId, smpId));
+    const child = await accepted();
+    const before = await payment.loadPaymentPage(db, files, child.family, child.applicationId);
+    expect(before).toMatchObject({ amountDue: null, canSend: false });
+
+    await db
+      .update(schema.schoolAdmissionSettings)
+      .set({ reregistrationFee: FEE })
+      .where(eq(schema.schoolAdmissionSettings.schoolId, smpId));
+
+    const after = await payment.loadPaymentPage(db, files, child.family, child.applicationId);
+    expect(after).toMatchObject({ amountDue: FEE, canSend: true });
+  });
+});
+
 describe("a school that asks no documents it requires", () => {
   it("counts the documents part as done, so nobody is left checking an empty send", async () => {
     await db
@@ -355,32 +385,87 @@ describe("a school that asks no documents it requires", () => {
   });
 });
 
-describe("documents a school sets after publishing", () => {
-  it("reach a family that was promised none, and hold enrolling back", async () => {
-    await db
-      .delete(schema.documentRequirements)
-      .where(eq(schema.documentRequirements.stage, "REREGISTRATION"));
-    const child = await accepted();
-    await db.insert(schema.documentRequirements).values({
-      admissionCycleId: cycleId,
-      schoolId: smpId,
-      type: "IJAZAH",
-      required: true,
-      stage: "REREGISTRATION",
-    });
+async function listDocument(type: "IJAZAH" | "KARTU_KELUARGA") {
+  await db.insert(schema.documentRequirements).values({
+    admissionCycleId: cycleId,
+    schoolId: smpId,
+    type,
+    required: true,
+    stage: "REREGISTRATION",
+  });
+}
 
+async function documentsPart(child: Child) {
+  const { reregistration: shown } = await loadFamilyApplication(
+    db,
+    child.family,
+    child.applicationId,
+  );
+  return shown?.parts.DOCUMENTS;
+}
+
+describe("documents a school sets after publishing", () => {
+  beforeEach(() =>
+    db
+      .delete(schema.documentRequirements)
+      .where(eq(schema.documentRequirements.stage, "REREGISTRATION")),
+  );
+
+  it("wait on the school while none are listed, and hold enrolling back", async () => {
+    const child = await accepted();
+    await agree(child);
+    await checkProof(await pay(child), "APPROVED");
+    expect(await documentsPart(child)).toBe("UNAVAILABLE");
+    expect((await enroll([child.applicationId])).refused).toEqual([child.applicationId]);
+
+    await listDocument("IJAZAH");
     const { reregistration: shown } = await loadFamilyApplication(
       db,
       child.family,
       child.applicationId,
     );
     expect(shown).toMatchObject({ documentsRequired: 1, parts: { DOCUMENTS: "DUE" } });
-    await agree(child);
-    await checkProof(await pay(child), "APPROVED");
     expect((await enroll([child.applicationId])).refused).toEqual([child.applicationId]);
     await sendDocuments(child);
     await verifyDocuments(child.applicationId);
     expect((await enroll([child.applicationId])).enrolled).toEqual([child.applicationId]);
+  });
+
+  it("go back to a family for one listed after it sent, instead of counting as checked", async () => {
+    const child = await accepted();
+    await listDocument("IJAZAH");
+    await sendDocuments(child);
+    await listDocument("KARTU_KELUARGA");
+
+    await verifyDocuments(child.applicationId);
+
+    expect(await documentsPart(child)).toBe("RETURNED");
+    const [event] = await db
+      .select({ payload: schema.applicationEvents.payload })
+      .from(schema.applicationEvents)
+      .where(eq(schema.applicationEvents.command, "REQUEST_REREGISTRATION_FIX"));
+    expect(event?.payload).toMatchObject({ reason: expect.stringContaining("Kartu Keluarga") });
+  });
+});
+
+describe("archiving the cycle", () => {
+  it("waits until no child of it is still re-registering", async () => {
+    const child = await accepted();
+    await setAdmissionCycleStatus(db, staff, { cycleId, status: "CLOSED" });
+    await expect(
+      setAdmissionCycleStatus(db, staff, { cycleId, status: "ARCHIVED" }),
+    ).rejects.toBeInstanceOf(StillReregisteringError);
+
+    await withdraw(
+      db,
+      child.family,
+      { applicationId: child.applicationId, idempotencyKey: crypto.randomUUID() },
+      {},
+      OUTBOX,
+    );
+    await expect(
+      setAdmissionCycleStatus(db, staff, { cycleId, status: "ARCHIVED" }),
+    ).resolves.toMatchObject({ status: "ARCHIVED" });
   });
 });
 
@@ -448,6 +533,47 @@ describe("enrolling", () => {
     ).rejects.toBeInstanceOf(AlreadyHandledError);
     await agree(child);
     await expect(agree(child)).rejects.toBeInstanceOf(AlreadyHandledError);
+  });
+});
+
+describe("a child carried from an earlier cycle", () => {
+  async function ready() {
+    const child = await accepted();
+    await agree(child);
+    await sendDocuments(child);
+    await verifyDocuments(child.applicationId);
+    await checkProof(await pay(child), "APPROVED");
+    return child;
+  }
+
+  it("stays on the board and the enrolled list when enrolled after the new cycle opened", async () => {
+    const before = await ready();
+    const after = await ready();
+    await enroll([before.applicationId]);
+    await db
+      .update(schema.applications)
+      .set({ stageChangedAt: new Date(Date.now() - 2 * DAY) })
+      .where(eq(schema.applications.id, before.applicationId));
+    await db
+      .update(schema.admissionCycles)
+      .set({ status: "CLOSED" })
+      .where(eq(schema.admissionCycles.id, cycleId));
+    await db.insert(schema.admissionCycles).values({
+      name: "2028/2029",
+      registrationOpenAt: new Date(Date.now() - DAY),
+      registrationCloseAt: new Date(Date.now() + 30 * DAY),
+      resultPublishAt: new Date(Date.now() + 60 * DAY),
+      defaultFee: 0,
+      status: "OPEN",
+    });
+
+    expect((await enroll([after.applicationId])).enrolled).toEqual([after.applicationId]);
+
+    const board = await reregistration.loadBoard(db, staff);
+    expect(board.rows.map((row) => row.applicationId)).toEqual([after.applicationId]);
+    expect(board.rows[0]).toMatchObject({ pastCycle: "2027/2028" });
+    const exported = await reregistration.exportEnrolled(db, staff, { schoolKey: "smp" }, {});
+    expect(exported.rows).toBe(1);
   });
 });
 

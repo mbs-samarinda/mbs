@@ -153,6 +153,19 @@ export async function findOpenCycleOtherThan(db: Executor, cycleId: string) {
   return rows[0] ?? null;
 }
 
+export async function countReregistering(db: Executor, cycleId: string) {
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(schema.applications)
+    .where(
+      and(
+        eq(schema.applications.admissionCycleId, cycleId),
+        eq(schema.applications.stage, "REREGISTRATION"),
+      ),
+    );
+  return row?.count ?? 0;
+}
+
 export async function updateCycleStatus(db: Executor, cycleId: string, status: CycleStatus) {
   const rows = await db
     .update(schema.admissionCycles)

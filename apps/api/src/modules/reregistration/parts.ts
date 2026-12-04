@@ -1,6 +1,7 @@
 import type { PartStates, ReregistrationPart } from "@mbs/api-contract";
 import { schema, type Database, type Transaction } from "@mbs/db";
 import { and, inArray, sql, type SQL } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
 import { PART_MOVES, partStates, type PartFacts } from "../application/stages.ts";
 
@@ -11,15 +12,22 @@ const { applicationEvents, applications, schoolAdmissionSettings } = schema;
 const PART_COMMANDS = PART_MOVES.map((move) => move.command);
 
 /**
+ * An application column named with its table. In a select from one table,
+ * Drizzle writes a selected fragment's columns without their table, and inside
+ * a subquery that bare name then means the subquery's own column.
+ */
+const ofApplication = (column: AnyPgColumn) => sql`${applications}.${sql.identifier(column.name)}`;
+
+/**
  * The fee owed: the copy made at publish, or the school's current fee when it
  * had none then, so a fee set late still reaches the family.
  */
 export const reregistrationFee = sql<number | null>`coalesce(
-  ${applications.reregistrationFee},
+  ${ofApplication(applications.reregistrationFee)},
   (
-    select ${schoolAdmissionSettings.reregistrationFee} from ${schoolAdmissionSettings}
-    where ${schoolAdmissionSettings.admissionCycleId} = ${applications.admissionCycleId}
-      and ${schoolAdmissionSettings.schoolId} = ${applications.schoolId}
+    select settings.reregistration_fee from ${schoolAdmissionSettings} settings
+    where settings.admission_cycle_id = ${ofApplication(applications.admissionCycleId)}
+      and settings.school_id = ${ofApplication(applications.schoolId)}
   )
 )`;
 
@@ -71,15 +79,18 @@ export async function listPartStates(
       .select({
         id: applications.id,
         fee: reregistrationFee,
-        // Only required ones: a family with nothing it must send could otherwise
-        // send nothing, and leave the committee a check with no file to check.
-        documentsAsked: sql<number>`(
-          select count(*)::int from ${promisedDocuments(sql`${applications.id}`)} promised
-          where promised.required
+        // Asked counts only required ones: a family with nothing it must send could
+        // otherwise send nothing, and leave the committee a check with no file to check.
+        documents: sql<{ listed: number; asked: number }>`(
+          select json_build_object(
+            'listed', count(*)::int,
+            'asked', count(*) filter (where promised.required)::int
+          )
+          from ${promisedDocuments(ofApplication(applications.id))} promised
         )`,
         hasAgreement: sql<boolean>`exists (
           select 1 from ${schema.schoolAgreementVersions} v
-          where v.school_id = ${applications.schoolId}
+          where v.school_id = ${ofApplication(applications.schoolId)}
         )`,
       })
       .from(applications)
@@ -97,7 +108,8 @@ export async function listPartStates(
       partStates({
         newest: newest.get(row.id) ?? {},
         fee: row.fee,
-        documentsAsked: row.documentsAsked,
+        documentsListed: row.documents.listed,
+        documentsAsked: row.documents.asked,
         hasAgreement: row.hasAgreement,
       }),
     ]),
@@ -117,7 +129,7 @@ export function newestPartStep(part: ReregistrationPart) {
     column: typeof applicationEvents.command | typeof applicationEvents.createdAt,
   ) => sql`(
     select ${column} from ${applicationEvents}
-    where ${applicationEvents.applicationId} = ${applications.id}
+    where ${applicationEvents.applicationId} = ${ofApplication(applications.id)}
       and ${inArray(applicationEvents.command, commands)}
     order by ${applicationEvents.seq} desc
     limit 1
