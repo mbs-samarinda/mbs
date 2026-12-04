@@ -23,16 +23,6 @@ export const PartStates = z.object({
 });
 export type PartStates = z.infer<typeof PartStates>;
 
-export type ReregistrationTurn = "FAMILY" | "COMMITTEE" | "SCHOOL";
-
-/** Whose move it is. The family's comes first, so a part it can do is never hidden behind a check. */
-export function reregistrationTurn(parts: PartStates): ReregistrationTurn {
-  const states = Object.values(parts);
-  if (states.some((state) => state === "DUE" || state === "RETURNED")) return "FAMILY";
-  if (states.includes("UNAVAILABLE")) return "SCHOOL";
-  return "COMMITTEE";
-}
-
 export function partsMissing(parts: PartStates): ReregistrationPart[] {
   return REREGISTRATION_PARTS.filter((part) => parts[part] !== "DONE");
 }

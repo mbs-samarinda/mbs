@@ -104,7 +104,6 @@ function Board() {
   );
 }
 
-/** One school's enrolled children as a spreadsheet. Each download is audited on the server. */
 function Export({ schoolKey, count }: { schoolKey: SchoolKey; count: number }) {
   const download = useMutation({
     mutationFn: () => api.staff.reregistration.exportEnrolled({ schoolKey }),
@@ -113,8 +112,11 @@ function Export({ schoolKey, count }: { schoolKey: SchoolKey; count: number }) {
       const link = document.createElement("a");
       link.href = url;
       link.download = fileName;
+      document.body.append(link);
       link.click();
-      URL.revokeObjectURL(url);
+      link.remove();
+      // Safari cancels a download whose address is revoked in the same tick.
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
     },
   });
   return (

@@ -355,6 +355,35 @@ describe("a school that asks no documents it requires", () => {
   });
 });
 
+describe("documents a school sets after publishing", () => {
+  it("reach a family that was promised none, and hold enrolling back", async () => {
+    await db
+      .delete(schema.documentRequirements)
+      .where(eq(schema.documentRequirements.stage, "REREGISTRATION"));
+    const child = await accepted();
+    await db.insert(schema.documentRequirements).values({
+      admissionCycleId: cycleId,
+      schoolId: smpId,
+      type: "IJAZAH",
+      required: true,
+      stage: "REREGISTRATION",
+    });
+
+    const { reregistration: shown } = await loadFamilyApplication(
+      db,
+      child.family,
+      child.applicationId,
+    );
+    expect(shown).toMatchObject({ documentsRequired: 1, parts: { DOCUMENTS: "DUE" } });
+    await agree(child);
+    await checkProof(await pay(child), "APPROVED");
+    expect((await enroll([child.applicationId])).refused).toEqual([child.applicationId]);
+    await sendDocuments(child);
+    await verifyDocuments(child.applicationId);
+    expect((await enroll([child.applicationId])).enrolled).toEqual([child.applicationId]);
+  });
+});
+
 describe("enrolling", () => {
   it("is refused until all three parts are done, in any order", async () => {
     const child = await accepted();

@@ -26,6 +26,10 @@ CREATE TRIGGER agreement_acceptances_forbid_change BEFORE UPDATE OR DELETE ON ag
 CREATE TRIGGER agreement_acceptances_forbid_truncate BEFORE TRUNCATE ON agreement_acceptances
   FOR EACH STATEMENT EXECUTE FUNCTION forbid_history_change();
 --> statement-breakpoint
+-- Registrasi ulang no longer has a review stage. Nothing but the simulator
+-- could reach it, and nothing leads out of it now.
+UPDATE applications SET stage = 'REREGISTRATION' WHERE stage = 'REREGISTRATION_REVIEW';
+--> statement-breakpoint
 -- Results published before registrasi ulang existed copied nothing. Copy what
 -- the school asks for now, as publishing would have.
 UPDATE applications AS a

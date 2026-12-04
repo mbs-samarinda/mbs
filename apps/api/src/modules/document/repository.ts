@@ -1,4 +1,9 @@
-import { DOCUMENT_QUEUE_PAGE_SIZE, type DocumentStage, type SchoolKey } from "@mbs/api-contract";
+import {
+  DOCUMENT_QUEUE_PAGE_SIZE,
+  type DocumentStage,
+  type DocumentType,
+  type SchoolKey,
+} from "@mbs/api-contract";
 import { schema, type Database, type Transaction } from "@mbs/db";
 import { and, asc, count, eq, inArray, or, sql } from "drizzle-orm";
 
@@ -7,7 +12,7 @@ import {
   inCommitteeScope,
   pastCycleName,
 } from "../application/committee-repository.ts";
-import { newestPartStep } from "../reregistration/parts.ts";
+import { newestPartStep, promisedDocuments } from "../reregistration/parts.ts";
 
 type Reader = Database | Transaction;
 
@@ -100,6 +105,14 @@ export async function findApplicationForStaff(
  * asks for today. Required first, so both screens read in the same order.
  */
 export async function listRequirements(tx: Reader, applicationId: string, stage: DocumentStage) {
+  if (stage === "REREGISTRATION") {
+    const rows = await tx.execute<{ type: DocumentType; required: boolean }>(sql`
+      select document_type as type, required
+      from ${promisedDocuments(sql`${applicationId}::uuid`)} promised
+      order by required desc, document_type
+    `);
+    return [...rows];
+  }
   return tx
     .select({
       type: applicationDocumentRequirements.type,

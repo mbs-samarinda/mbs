@@ -284,7 +284,9 @@ export function reregistrationCopy(
       body:
         state === "RETURNED"
           ? "Panitia meminta perbaikan. Bagian lain tidak perlu diulang."
-          : "Tinggal satu bagian lagi.",
+          : REREGISTRATION_PARTS.every((part) => part === only || parts[part] === "DONE")
+            ? "Tinggal satu bagian lagi."
+            : "Bagian lain sedang dicek panitia atau disiapkan sekolah.",
     };
   }
   if (waiting.length > 1) {

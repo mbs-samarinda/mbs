@@ -75,7 +75,9 @@ function Pay() {
           <span className="font-medium text-foreground">{payment.registrationNumber}</span>
         </p>
       </div>
-      {payment.amountDue === null ? (
+      {payment.amountDue === 0 ? (
+        <p className="text-pretty">Tidak ada biaya daftar ulang di sekolah ini.</p>
+      ) : payment.amountDue === null ? (
         <p className="rounded-xl bg-warning-tint p-[min(1.25rem,6vw)] text-pretty text-warning">
           Sekolah belum menetapkan biaya daftar ulang. Jangan transfer dulu.
         </p>
@@ -151,7 +153,9 @@ function Sent({ payment, amountDue }: { payment: PaymentPage; amountDue: number 
         {formatFee(amountDue)}.{" "}
         {payment.attempts[0]?.decision === "APPROVED"
           ? "Pembayaran sudah dikonfirmasi panitia."
-          : "Panitia sedang memeriksa bukti transfer kamu."}
+          : payment.attempts.length > 0
+            ? "Panitia sedang memeriksa bukti transfer kamu."
+            : "Belum ada bukti transfer."}
       </p>
       <ol className="grid">
         {payment.attempts.map((attempt) => (

@@ -4,7 +4,7 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { inCommitteeScope, pastCycleName } from "../application/committee-repository.ts";
 import { snapshotDocumentRequirements } from "../application/repository.ts";
-import { reregistrationFee } from "./parts.ts";
+import { promisedDocuments, reregistrationFee } from "./parts.ts";
 
 type Reader = Database | Transaction;
 
@@ -12,7 +12,6 @@ const {
   agreementAcceptances,
   applicantProfileVersions,
   applicationAccess,
-  applicationDocumentRequirements,
   applicationEvents,
   applications,
   payments,
@@ -68,8 +67,8 @@ export async function loadForFamily(db: Reader, applicationId: string, userId: s
         where ${payments.applicationId} = ${applications.id} and ${payments.purpose} = 'REREGISTRATION'
       )`.mapWith(payments.createdAt),
       documentsRequired: sql<number>`(
-        select count(*)::int from ${applicationDocumentRequirements} r
-        where r.application_id = ${applications.id} and r.stage = 'REREGISTRATION' and r.required
+        select count(*)::int from ${promisedDocuments(sql`${applications.id}`)} promised
+        where promised.required
       )`,
     })
     .from(applications)
@@ -131,26 +130,25 @@ export async function insertAcceptance(
 
 const ON_BOARD = ["REREGISTRATION", "ENROLLED"] as const;
 
-/**
- * Each requirement's newest upload and its review, counted. Only the newest
- * upload of a type says where that document stands.
- */
+// Only the newest upload of a type says where that document stands. Only
+// required ones are counted, as the part itself counts them.
 const documentCounts = sql<{ asked: number; verified: number; waiting: number }>`(
   select json_build_object(
     'asked', count(*)::int,
     'verified', count(*) filter (where newest.decision = 'VERIFIED')::int,
     'waiting', count(*) filter (where newest.id is not null and newest.decision is null)::int
   )
-  from ${applicationDocumentRequirements} r
+  from ${promisedDocuments(sql`${applications.id}`)} r
   left join lateral (
     select d.id, review.decision
     from ${schema.applicationDocuments} d
     left join ${schema.documentReviews} review on review.document_id = d.id
-    where d.application_id = r.application_id and d.stage = r.stage and d.document_type = r.document_type
+    where d.application_id = ${applications.id} and d.stage = 'REREGISTRATION'
+      and d.document_type = r.document_type
     order by d.created_at desc
     limit 1
   ) newest on true
-  where r.application_id = ${applications.id} and r.stage = 'REREGISTRATION'
+  where r.required
 )`;
 
 export async function listBoardRows(db: Reader, schoolKeys: readonly SchoolKey[]) {

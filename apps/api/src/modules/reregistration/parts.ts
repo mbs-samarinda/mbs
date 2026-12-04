@@ -1,6 +1,6 @@
 import type { PartStates, ReregistrationPart } from "@mbs/api-contract";
 import { schema, type Database, type Transaction } from "@mbs/db";
-import { and, inArray, sql } from "drizzle-orm";
+import { and, inArray, sql, type SQL } from "drizzle-orm";
 
 import { PART_MOVES, partStates, type PartFacts } from "../application/stages.ts";
 
@@ -23,7 +23,30 @@ export const reregistrationFee = sql<number | null>`coalesce(
   )
 )`;
 
-/** Every part of every application asked for, in two queries however many there are. */
+/**
+ * The registrasi ulang documents an application owes, as rows of
+ * `document_type` and `required`: the list copied at publish, or the school's
+ * current list when none was copied, so documents set late still reach the
+ * family, as a late fee does.
+ */
+export function promisedDocuments(application: SQL) {
+  return sql`(
+    select r.document_type, r.required from ${schema.applicationDocumentRequirements} r
+    where r.application_id = ${application} and r.stage = 'REREGISTRATION'
+    union all
+    select d.document_type, d.required
+    from ${schema.documentRequirements} d
+    join ${applications} owner on owner.id = ${application}
+    where d.admission_cycle_id = owner.admission_cycle_id
+      and d.school_id = owner.school_id
+      and d.stage = 'REREGISTRATION'
+      and not exists (
+        select 1 from ${schema.applicationDocumentRequirements} copied
+        where copied.application_id = ${application} and copied.stage = 'REREGISTRATION'
+      )
+  )`;
+}
+
 export async function listPartStates(
   db: Reader,
   applicationIds: readonly string[],
@@ -51,8 +74,8 @@ export async function listPartStates(
         // Only required ones: a family with nothing it must send could otherwise
         // send nothing, and leave the committee a check with no file to check.
         documentsAsked: sql<number>`(
-          select count(*)::int from ${schema.applicationDocumentRequirements} r
-          where r.application_id = ${applications.id} and r.stage = 'REREGISTRATION' and r.required
+          select count(*)::int from ${promisedDocuments(sql`${applications.id}`)} promised
+          where promised.required
         )`,
         hasAgreement: sql<boolean>`exists (
           select 1 from ${schema.schoolAgreementVersions} v

@@ -870,9 +870,9 @@ describe("the status page", () => {
         {
           body: applicationOf({
             stage: "REREGISTRATION",
-            parts: { PAYMENT: "SENT", DOCUMENTS: "DONE", AGREEMENT: "DUE" },
+            parts: { PAYMENT: "DONE", DOCUMENTS: "DONE", AGREEMENT: "DUE" },
             reregistration: reregistrationOf({
-              parts: { PAYMENT: "SENT", DOCUMENTS: "DONE", AGREEMENT: "DUE" },
+              parts: { PAYMENT: "DONE", DOCUMENTS: "DONE", AGREEMENT: "DUE" },
             }),
           }),
         },
