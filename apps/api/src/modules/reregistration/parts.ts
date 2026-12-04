@@ -48,9 +48,11 @@ export async function listPartStates(
       .select({
         id: applications.id,
         fee: reregistrationFee,
+        // Only required ones: a family with nothing it must send could otherwise
+        // send nothing, and leave the committee a check with no file to check.
         documentsAsked: sql<number>`(
           select count(*)::int from ${schema.applicationDocumentRequirements} r
-          where r.application_id = ${applications.id} and r.stage = 'REREGISTRATION'
+          where r.application_id = ${applications.id} and r.stage = 'REREGISTRATION' and r.required
         )`,
         hasAgreement: sql<boolean>`exists (
           select 1 from ${schema.schoolAgreementVersions} v

@@ -352,6 +352,7 @@ export type PartFacts = {
   newest: Partial<Record<ReregistrationPart, ApplicationCommand>>;
   /** Null while the school has not set it. */
   fee: number | null;
+  /** Required registrasi ulang documents. Optional ones alone ask nothing of the family. */
   documentsAsked: number;
   hasAgreement: boolean;
 };

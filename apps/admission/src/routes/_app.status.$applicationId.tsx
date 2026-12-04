@@ -294,6 +294,16 @@ function partDetail(part: ReregistrationPart, reregistration: FamilyReregistrati
     : "Sekolah belum menuliskan ketentuannya.";
 }
 
+/** The same parts once enrolled, said as finished. */
+function doneDetail(part: ReregistrationPart, reregistration: FamilyReregistration) {
+  const { fee, documentsRequired } = reregistration;
+  if (part === "PAYMENT") return fee ? `${formatFee(fee)}, lunas` : "Tidak ada biaya";
+  if (part === "DOCUMENTS") {
+    return documentsRequired > 0 ? `${documentsRequired} dokumen sudah dicek` : "Tidak diminta";
+  }
+  return partDetail(part, reregistration);
+}
+
 /** The document pages' marks: a tick for done, a warning for a fix. */
 function StateMark({ state, children }: { state: PartState; children: ReactNode }) {
   return (
@@ -400,7 +410,7 @@ function Welcome({ application }: { application: FamilyApplication }) {
           {REREGISTRATION_PARTS.map((part) => (
             <div key={part} className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] gap-2">
               <dt className="text-muted-foreground">{PART_TITLES[part]}</dt>
-              <dd className="wrap-anywhere">{partDetail(part, done)}</dd>
+              <dd className="wrap-anywhere">{doneDetail(part, done)}</dd>
             </div>
           ))}
         </dl>

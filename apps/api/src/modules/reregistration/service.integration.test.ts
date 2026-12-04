@@ -339,6 +339,22 @@ describe("publishing an acceptance", () => {
   });
 });
 
+describe("a school that asks no documents it requires", () => {
+  it("counts the documents part as done, so nobody is left checking an empty send", async () => {
+    await db
+      .update(schema.documentRequirements)
+      .set({ required: false })
+      .where(eq(schema.documentRequirements.stage, "REREGISTRATION"));
+    const child = await accepted();
+    const { reregistration: shown } = await loadFamilyApplication(
+      db,
+      child.family,
+      child.applicationId,
+    );
+    expect(shown?.parts.DOCUMENTS).toBe("DONE");
+  });
+});
+
 describe("enrolling", () => {
   it("is refused until all three parts are done, in any order", async () => {
     const child = await accepted();
