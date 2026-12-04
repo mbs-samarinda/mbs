@@ -302,7 +302,7 @@ function Row({
                 disabled={missing.length > 0 || pending}
                 focusableWhenDisabled
                 aria-describedby={missing.length > 0 ? whyId : undefined}
-                className="peer w-fit"
+                className="peer w-fit disabled:pointer-events-auto data-disabled:pointer-events-auto"
                 onClick={onEnroll}
               >
                 Resmikan

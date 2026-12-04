@@ -115,7 +115,7 @@ function Reason({ text }: { text: string }) {
   const long = text.length > 180;
   return (
     <div className="grid justify-items-start gap-1">
-      <p className={cn("whitespace-pre-line", long && !open && "line-clamp-4")}>
+      <p className={cn("wrap-anywhere whitespace-pre-line", long && !open && "line-clamp-4")}>
         Catatan panitia: {text}
       </p>
       {long && (

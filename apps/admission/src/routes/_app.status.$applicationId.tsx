@@ -571,7 +571,11 @@ function EditsKept() {
 }
 
 function Reason({ children }: { children: string }) {
-  return <p className="text-sm text-pretty whitespace-pre-line">Catatan panitia: {children}</p>;
+  return (
+    <p className="text-sm text-pretty wrap-anywhere whitespace-pre-line">
+      Catatan panitia: {children}
+    </p>
+  );
 }
 
 function History({ events }: Pick<FamilyApplication, "events">) {
