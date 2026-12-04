@@ -55,6 +55,7 @@ function Pay() {
   const rejected = payment.canSend
     ? payment.attempts.find((attempt) => attempt.decision === "REJECTED")
     : undefined;
+  const sent = payment.canSend ? undefined : payment.attempts[0];
   return (
     <>
       <Link
@@ -75,7 +76,9 @@ function Pay() {
           <span className="font-medium text-foreground">{payment.registrationNumber}</span>
         </p>
       </div>
-      {payment.amountDue === 0 ? (
+      {sent ? (
+        <Sent payment={payment} amountDue={sent.amountDue} />
+      ) : payment.amountDue === 0 ? (
         <p className="text-pretty">Tidak ada biaya daftar ulang di sekolah ini.</p>
       ) : payment.amountDue === null ? (
         <p className="rounded-xl bg-warning-tint p-[min(1.25rem,6vw)] text-pretty text-warning">

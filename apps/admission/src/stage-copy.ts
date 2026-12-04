@@ -18,6 +18,7 @@ import { formatFee, formatList, schoolName } from "./format.ts";
 export const TURNS = {
   FAMILY: "Giliran kamu",
   COMMITTEE: "Giliran panitia",
+  SCHOOL: "Giliran sekolah",
   NOBODY: "Selesai",
 } as const;
 
@@ -301,7 +302,7 @@ export function reregistrationCopy(
   }
   if (REREGISTRATION_PARTS.some((part) => parts[part] === "UNAVAILABLE")) {
     return {
-      turn: "COMMITTEE",
+      turn: "SCHOOL",
       title: "Menunggu sekolah",
       body: `Sekolah belum menyiapkan semua bagian daftar ulang. Kalau lama, hubungi panitia PPDB ${school}.`,
     };

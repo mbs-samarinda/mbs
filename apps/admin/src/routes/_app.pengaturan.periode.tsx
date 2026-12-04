@@ -4,6 +4,7 @@ import {
   NotReady,
   SaveCycleInput,
   SETUP_GAPS,
+  StillReregistering,
   type AdmissionCycle,
   type ChangeValue,
   type CycleChange,
@@ -54,7 +55,14 @@ import { useId, useState, type FormEvent, type ReactNode } from "react";
 
 import { Field, SchoolMark, schoolShortName } from "../committee-ui.tsx";
 import { DateTime } from "../date-time.tsx";
-import { formatRupiah, formatShortDateTime, formatStamp, fromWita, toWita } from "../format.ts";
+import {
+  formatCount,
+  formatRupiah,
+  formatShortDateTime,
+  formatStamp,
+  fromWita,
+  toWita,
+} from "../format.ts";
 import {
   agreementVersionsQuery,
   api,
@@ -392,6 +400,11 @@ function StatusAction({ setup, cycles }: { setup: CycleSetup; cycles: readonly A
 function refusal(error: Error) {
   if (error instanceof ORPCError && error.code === "ANOTHER_CYCLE_OPEN") {
     return "Satu periode lain masih dibuka. Tutup dulu periode itu.";
+  }
+  if (error instanceof ORPCError && error.code === "STILL_REREGISTERING") {
+    const still = StillReregistering.safeParse(error.data);
+    const children = still.success ? `${formatCount(still.data.count)} anak` : "Anak";
+    return `${children} di periode ini masih daftar ulang. Arsipkan setelah semuanya selesai.`;
   }
   if (error instanceof ORPCError && error.code === "NOT_READY") {
     return "Ada bagian wajib yang belum lengkap. Muat ulang halaman untuk melihatnya.";

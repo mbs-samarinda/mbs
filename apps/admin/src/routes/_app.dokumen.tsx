@@ -896,6 +896,7 @@ async function next(
   queryClient.removeQueries({ queryKey: ["documents", "review", applicationId] });
   await queryClient.invalidateQueries({ queryKey: ["documents", "waiting"] });
   await queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+  await queryClient.invalidateQueries({ queryKey: ["reregistration"] });
 }
 
 function isHandled(error: unknown) {

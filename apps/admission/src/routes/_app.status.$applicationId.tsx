@@ -281,6 +281,9 @@ function partDetail(part: ReregistrationPart, reregistration: FamilyReregistrati
       : `${formatFee(fee)}, transfer ke rekening sekolah`;
   }
   if (part === "DOCUMENTS") {
+    if (reregistration.parts.DOCUMENTS === "UNAVAILABLE") {
+      return "Sekolah belum menetapkan dokumennya.";
+    }
     if (documentsRequired > 0) return `${documentsRequired} dokumen wajib`;
     return reregistration.parts.DOCUMENTS === "DONE"
       ? "Sekolah tidak meminta dokumen tambahan."

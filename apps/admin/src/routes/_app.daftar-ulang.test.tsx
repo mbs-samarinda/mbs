@@ -1,5 +1,6 @@
 import type { ReregistrationBoard, ReregistrationRow } from "@mbs/api-contract";
 import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -70,5 +71,34 @@ describe("Daftar ulang", () => {
     const nadia = screen.getByRole("link", { name: "Nadia Syarifah Putri" }).closest("li")!;
     expect(within(nadia).getByRole("button", { name: "Resmikan" })).toBeEnabled();
     expect(screen.getByText("1 siap diresmikan, 0 dipilih")).toBeVisible();
+  });
+
+  it("drops the refused warning once enrolling is tried again", async () => {
+    const answers = {
+      [ACCOUNT]: SIGNED_IN,
+      [ME]: STAFF,
+      [DASHBOARD]: ok(EMPTY_DASHBOARD),
+      "/api/rpc/staff/reregistration/board": ok(board),
+    };
+    stubApi({
+      ...answers,
+      "/api/rpc/staff/reregistration/enroll": ok({
+        enrolled: [],
+        refused: [board.rows[0]!.applicationId],
+      }),
+    });
+    open("/daftar-ulang");
+    const nadia = (
+      await screen.findByRole("link", { name: "Nadia Syarifah Putri" }, { timeout: 25_000 })
+    ).closest("li")!;
+    await userEvent.click(within(nadia).getByRole("button", { name: "Resmikan" }));
+    expect(
+      await screen.findByText("1 anak belum bisa diresmikan karena datanya berubah."),
+    ).toBeVisible();
+
+    stubApi(answers);
+    await userEvent.click(within(nadia).getByRole("button", { name: "Resmikan" }));
+    expect(await screen.findByText("Belum diresmikan. Coba lagi.")).toBeVisible();
+    expect(screen.queryByText(/belum bisa diresmikan karena datanya berubah/)).toBeNull();
   });
 });

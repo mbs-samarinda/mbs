@@ -6,6 +6,7 @@ import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-q
 import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
 import { ArrowLeftIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 
 import { agreementQuery, api } from "../api.ts";
 import { TextField } from "../field.tsx";
@@ -128,7 +129,9 @@ function Accept({
     event.preventDefault();
     const parsed = NAME_FIELD.safeParse(name);
     if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message);
+      // Rendered first, so the field is read out with its error when it takes focus.
+      flushSync(() => setError(parsed.error.issues[0]?.message));
+      document.getElementById("guardian")?.focus();
       return;
     }
     setError(undefined);

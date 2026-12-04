@@ -43,6 +43,12 @@ const MISSING: Record<ReregistrationPart, string> = {
   AGREEMENT: "ketentuan belum disetujui keluarga",
 };
 
+const NOT_SET: Record<ReregistrationPart, string> = {
+  PAYMENT: "biaya belum diatur sekolah",
+  DOCUMENTS: "dokumen belum diatur sekolah",
+  AGREEMENT: "ketentuan belum ditulis sekolah",
+};
+
 const list = new Intl.ListFormat("id-ID", { type: "conjunction" });
 
 const ready = (row: ReregistrationRow) =>
@@ -149,10 +155,15 @@ function Table({ rows, board }: { rows: ReregistrationRow[]; board: Reregistrati
   const enroll = useMutation({
     mutationFn: (applicationIds: string[]) =>
       api.staff.reregistration.enroll({ applicationIds, idempotencyKey: crypto.randomUUID() }),
+    onMutate: () => setRefused(0),
     onSuccess: async (result) => {
       setPicked(new Set());
       setRefused(result.refused.length);
-      await queryClient.invalidateQueries({ queryKey: reregistrationBoardQuery.queryKey });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: reregistrationBoardQuery.queryKey }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+        queryClient.invalidateQueries({ queryKey: ["applications"] }),
+      ]);
     },
   });
   const toggle = (id: string, on: boolean) => {
@@ -242,7 +253,9 @@ function Row({
   onEnroll: () => void;
   pending: boolean;
 }) {
-  const missing = partsMissing(row.parts).map((part) => MISSING[part]);
+  const missing = partsMissing(row.parts).map((part) =>
+    row.parts[part] === "UNAVAILABLE" ? NOT_SET[part] : MISSING[part],
+  );
   const whyId = `belum-${row.applicationId}`;
   return (
     <li className="grid grid-cols-[2rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1.5 border-b border-border px-[min(2rem,5vw)] py-2.5 lg:grid-cols-[2rem_minmax(0,1.6fr)_repeat(3,minmax(0,1fr))_8.5rem] lg:items-center">
@@ -295,9 +308,11 @@ function Row({
                 Resmikan
               </Button>
               {missing.length > 0 && (
+                // Hover-only on a wide screen with a mouse, where every row showing
+                // it would crowd the table. A finger cannot hover, so elsewhere it stays.
                 <span
                   id={whyId}
-                  className="hidden text-xs text-pretty text-muted-foreground peer-hover:block peer-focus-visible:block lg:max-w-48 lg:text-right"
+                  className="text-xs text-pretty text-muted-foreground lg:max-w-48 lg:text-right lg:pointer-fine:hidden lg:pointer-fine:peer-hover:block lg:pointer-fine:peer-focus-visible:block"
                 >
                   Belum bisa: {list.format(missing)}.
                 </span>
@@ -368,6 +383,7 @@ function partText(part: ReregistrationPart, { parts, documents }: Reregistration
         ? "Tidak diminta"
         : `${formatCount(documents.verified)} dari ${formatCount(documents.asked)} sesuai`;
     }
+    if (state === "UNAVAILABLE") return "Dokumen belum diatur";
     return state === "RETURNED" ? "Menunggu perbaikan" : "Belum dikirim";
   }
   return {

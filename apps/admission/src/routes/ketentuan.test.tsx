@@ -20,7 +20,7 @@ const page = {
 };
 
 describe("the agreement page", () => {
-  it("puts the error under the name field when the name is empty", async () => {
+  it("puts the error under the name field, and focus on it, when the name is empty", async () => {
     stubApi({ ...READY, [AGREEMENT]: [{ body: page }] });
     open(`/ketentuan/${APPLICATION_ID}`);
     expect(await screen.findByText(page.agreement.body)).toBeVisible();
@@ -29,6 +29,7 @@ describe("the agreement page", () => {
     const field = screen.getByRole("textbox", { name: "Nama lengkap orang tua/wali" });
     expect(field).toHaveAttribute("aria-invalid", "true");
     expect(field).toHaveAccessibleDescription(/Ketik nama lengkap kamu untuk menyetujui/);
+    expect(field).toHaveFocus();
   });
 
   it("shows the version a family agreed to, without the form", async () => {

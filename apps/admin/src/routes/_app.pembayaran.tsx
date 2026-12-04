@@ -298,6 +298,7 @@ function Actions({
     queryClient.removeQueries({ queryKey: ["payments", "proof", proof.paymentId] });
     await queryClient.invalidateQueries({ queryKey: ["payments", "waiting"] });
     await queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    await queryClient.invalidateQueries({ queryKey: ["reregistration"] });
   }
 
   if (proof.decided) {
