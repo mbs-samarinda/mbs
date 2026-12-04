@@ -516,7 +516,7 @@ async function walk(db: Database, args: Args) {
           ),
         );
         record(result);
-        if (command === "PUBLISH_ACCEPTED") {
+        if (command === "PUBLISH_ACCEPTED" && !result.replayed) {
           // oxlint-disable-next-line eslint/no-await-in-loop
           await db.transaction((tx) => promiseReregistration(tx, submitted.application));
         }
