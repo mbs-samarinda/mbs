@@ -14,7 +14,7 @@ import { cyclesQuery, sortByPhase, type SchoolCycle } from "../cycles.ts";
 import { editDraft, isStarted, useDraft, type Draft } from "../draft.ts";
 import { formatFee, formatList, schoolName } from "../format.ts";
 import { SchoolLogo } from "../school-logo.tsx";
-import { STAGE_COPY, TURNS } from "../stage-copy.ts";
+import { headline, TURNS } from "../stage-copy.ts";
 
 export const Route = createFileRoute("/_app/")({
   loader: ({ context: { queryClient, account } }) =>
@@ -75,7 +75,7 @@ const ROW = "flex flex-wrap items-center gap-4 py-4";
 const WORDS = "flex min-w-0 flex-[1_1_12rem] items-center gap-4";
 
 function ApplicationRow({ application }: { application: FamilyApplicationSummary }) {
-  const { turn, title } = STAGE_COPY[application.stage];
+  const { turn, title } = headline(application);
   return (
     <li>
       <Link to="/status/$applicationId" params={{ applicationId: application.id }} className={ROW}>

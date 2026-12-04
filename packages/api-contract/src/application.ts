@@ -8,7 +8,7 @@ import {
 import { z } from "zod";
 
 import { APPLICANT_RULES, type Rule } from "./applicant-rules.ts";
-import { FamilyReregistration } from "./reregistration.ts";
+import { FamilyReregistration, PartStates } from "./reregistration.ts";
 import { DocumentRequirement, SchoolKey } from "./schemas.ts";
 
 export const ApplicationStage = z.enum(APPLICATION_STAGES);
@@ -126,6 +126,8 @@ export const FamilyApplicationSummary = z.object({
   schoolKey: SchoolKey,
   childName: z.string(),
   stage: FamilyStage,
+  /** Set during registrasi ulang, where whose turn it is depends on the parts. */
+  parts: PartStates.nullable(),
 });
 export type FamilyApplicationSummary = z.infer<typeof FamilyApplicationSummary>;
 

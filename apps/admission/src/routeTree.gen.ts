@@ -19,6 +19,7 @@ import { Route as AppBayarApplicationIdRouteImport } from "./routes/_app.bayar.$
 import { Route as AppDaftarIndexRouteImport } from "./routes/_app.daftar.index.tsx";
 import { Route as AppDaftarLangkahRouteImport } from "./routes/_app.daftar.$langkah.tsx";
 import { Route as AppDokumenApplicationIdRouteImport } from "./routes/_app.dokumen.$applicationId.tsx";
+import { Route as AppKetentuanApplicationIdRouteImport } from "./routes/_app.ketentuan.$applicationId.tsx";
 import { Route as AppStatusApplicationIdRouteImport } from "./routes/_app.status.$applicationId.tsx";
 
 const AppRoute = AppRouteImport.update({
@@ -70,6 +71,12 @@ const AppDokumenApplicationIdRoute = AppDokumenApplicationIdRouteImport.update({
   path: "/dokumen/$applicationId",
   getParentRoute: () => AppRoute,
 } as any);
+const AppKetentuanApplicationIdRoute =
+  AppKetentuanApplicationIdRouteImport.update({
+    id: "/ketentuan/$applicationId",
+    path: "/ketentuan/$applicationId",
+    getParentRoute: () => AppRoute,
+  } as any);
 const AppStatusApplicationIdRoute = AppStatusApplicationIdRouteImport.update({
   id: "/status/$applicationId",
   path: "/status/$applicationId",
@@ -85,6 +92,7 @@ export interface FileRoutesByFullPath {
   "/bayar/$applicationId": typeof AppBayarApplicationIdRoute;
   "/daftar/$langkah": typeof AppDaftarLangkahRoute;
   "/dokumen/$applicationId": typeof AppDokumenApplicationIdRoute;
+  "/ketentuan/$applicationId": typeof AppKetentuanApplicationIdRoute;
   "/status/$applicationId": typeof AppStatusApplicationIdRoute;
   "/daftar/": typeof AppDaftarIndexRoute;
 }
@@ -96,6 +104,7 @@ export interface FileRoutesByTo {
   "/bayar/$applicationId": typeof AppBayarApplicationIdRoute;
   "/daftar/$langkah": typeof AppDaftarLangkahRoute;
   "/dokumen/$applicationId": typeof AppDokumenApplicationIdRoute;
+  "/ketentuan/$applicationId": typeof AppKetentuanApplicationIdRoute;
   "/status/$applicationId": typeof AppStatusApplicationIdRoute;
   "/daftar": typeof AppDaftarIndexRoute;
 }
@@ -110,6 +119,7 @@ export interface FileRoutesById {
   "/_app/bayar/$applicationId": typeof AppBayarApplicationIdRoute;
   "/_app/daftar/$langkah": typeof AppDaftarLangkahRoute;
   "/_app/dokumen/$applicationId": typeof AppDokumenApplicationIdRoute;
+  "/_app/ketentuan/$applicationId": typeof AppKetentuanApplicationIdRoute;
   "/_app/status/$applicationId": typeof AppStatusApplicationIdRoute;
   "/_app/daftar/": typeof AppDaftarIndexRoute;
 }
@@ -124,6 +134,7 @@ export interface FileRouteTypes {
     | "/bayar/$applicationId"
     | "/daftar/$langkah"
     | "/dokumen/$applicationId"
+    | "/ketentuan/$applicationId"
     | "/status/$applicationId"
     | "/daftar/";
   fileRoutesByTo: FileRoutesByTo;
@@ -135,6 +146,7 @@ export interface FileRouteTypes {
     | "/bayar/$applicationId"
     | "/daftar/$langkah"
     | "/dokumen/$applicationId"
+    | "/ketentuan/$applicationId"
     | "/status/$applicationId"
     | "/daftar";
   id:
@@ -148,6 +160,7 @@ export interface FileRouteTypes {
     | "/_app/bayar/$applicationId"
     | "/_app/daftar/$langkah"
     | "/_app/dokumen/$applicationId"
+    | "/_app/ketentuan/$applicationId"
     | "/_app/status/$applicationId"
     | "/_app/daftar/";
   fileRoutesById: FileRoutesById;
@@ -230,6 +243,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof AppDokumenApplicationIdRouteImport;
       parentRoute: typeof AppRoute;
     };
+    "/_app/ketentuan/$applicationId": {
+      id: "/_app/ketentuan/$applicationId";
+      path: "/ketentuan/$applicationId";
+      fullPath: "/ketentuan/$applicationId";
+      preLoaderRoute: typeof AppKetentuanApplicationIdRouteImport;
+      parentRoute: typeof AppRoute;
+    };
     "/_app/status/$applicationId": {
       id: "/_app/status/$applicationId";
       path: "/status/$applicationId";
@@ -245,6 +265,7 @@ interface AppRouteChildren {
   AppBayarApplicationIdRoute: typeof AppBayarApplicationIdRoute;
   AppDaftarLangkahRoute: typeof AppDaftarLangkahRoute;
   AppDokumenApplicationIdRoute: typeof AppDokumenApplicationIdRoute;
+  AppKetentuanApplicationIdRoute: typeof AppKetentuanApplicationIdRoute;
   AppStatusApplicationIdRoute: typeof AppStatusApplicationIdRoute;
   AppDaftarIndexRoute: typeof AppDaftarIndexRoute;
 }
@@ -254,6 +275,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppBayarApplicationIdRoute: AppBayarApplicationIdRoute,
   AppDaftarLangkahRoute: AppDaftarLangkahRoute,
   AppDokumenApplicationIdRoute: AppDokumenApplicationIdRoute,
+  AppKetentuanApplicationIdRoute: AppKetentuanApplicationIdRoute,
   AppStatusApplicationIdRoute: AppStatusApplicationIdRoute,
   AppDaftarIndexRoute: AppDaftarIndexRoute,
 };

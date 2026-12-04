@@ -12,6 +12,7 @@ import {
   type CommandPayload,
   type FamilyApplication,
   type FamilyApplicationSummary,
+  type PartStates,
   type SchoolKey,
 } from "@mbs/api-contract";
 import type { Database, Transaction } from "@mbs/db";
@@ -39,7 +40,7 @@ import { interviewCalendar } from "../interview/calendar.ts";
 import { findLiveInterviewId, loadForFamily } from "../interview/repository.ts";
 import { enqueueEventEmails, type OutboxSettings } from "../notification/outbox.ts";
 import { loadFamilyReregistration } from "../reregistration/family.ts";
-import { loadPartStates } from "../reregistration/parts.ts";
+import { listPartStates, loadPartStates } from "../reregistration/parts.ts";
 import { formatRegistrationNumber } from "./registration-number.ts";
 import {
   countOtherChildren,
@@ -82,7 +83,12 @@ export async function listFamilyApplications(
   db: Database,
   family: { userId: string },
 ): Promise<FamilyApplicationSummary[]> {
-  return (await listApplicationsForUser(db, family.userId)).map(toFamilySummary);
+  const rows = await listApplicationsForUser(db, family.userId);
+  const parts = await listPartStates(
+    db,
+    rows.filter((row) => row.stage === "REREGISTRATION").map((row) => row.id),
+  );
+  return rows.map((row) => toFamilySummary(row, parts.get(row.id) ?? null));
 }
 
 export async function loadFamilyApplication(
@@ -103,7 +109,7 @@ export async function loadFamilyApplication(
     loadFamilyReregistration(db, family, found.id),
   ]);
   return {
-    ...toFamilySummary(found),
+    ...toFamilySummary(found, reregistration?.parts ?? null),
     registrationFee: found.registrationFee,
     documents,
     interviewMode: found.interviewMode,
@@ -141,15 +147,25 @@ async function familyInterview(db: Database, applicationId: string) {
   };
 }
 
-function toFamilySummary({
-  id,
-  registrationNumber,
-  schoolKey,
-  childName,
-  stage,
-}: Awaited<ReturnType<typeof listApplicationsForUser>>[number]): FamilyApplicationSummary {
+function toFamilySummary(
+  {
+    id,
+    registrationNumber,
+    schoolKey,
+    childName,
+    stage,
+  }: Awaited<ReturnType<typeof listApplicationsForUser>>[number],
+  parts: PartStates | null,
+): FamilyApplicationSummary {
   if (!isSchoolKey(schoolKey)) throw new Error(`Unknown school ${schoolKey}.`);
-  return { id, registrationNumber, schoolKey, childName, stage: familyStage(stage) };
+  return {
+    id,
+    registrationNumber,
+    schoolKey,
+    childName,
+    stage: familyStage(stage),
+    parts: stage === "REREGISTRATION" ? parts : null,
+  };
 }
 
 /** A reason or message is for the family to read only when the committee gave it. */

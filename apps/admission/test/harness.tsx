@@ -125,6 +125,8 @@ export function applicationOf(changes: Partial<FamilyApplication> = {}): FamilyA
     resultPublishAt: "2099-05-01T00:00:00.000Z",
     schoolMessage: null,
     interview: null,
+    parts: null,
+    reregistration: null,
     events: [{ command: "SUBMIT", at: "2026-12-02T11:42:00.000Z", actor: "FAMILY", reason: null }],
     ...changes,
   };

@@ -1,24 +1,55 @@
 import { ORPCError } from "@mbs/api-client/rpc";
-import type { FamilyApplication, FamilyInterview } from "@mbs/api-contract";
+import {
+  REREGISTRATION_PARTS,
+  type FamilyApplication,
+  type FamilyCommand,
+  type FamilyInterview,
+  type FamilyReregistration,
+  type PartState,
+  type ReregistrationPart,
+} from "@mbs/api-contract";
 import { finishedMilestones } from "@mbs/school-config";
-import { formatDateTime, formatDayOfWeek, formatTime } from "@mbs/school-config/format";
+import { formatDate, formatDateTime, formatDayOfWeek, formatTime } from "@mbs/school-config/format";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@mbs/ui/components/alert-dialog";
 import { buttonVariants } from "@mbs/ui/components/button";
-import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { cn } from "cn";
 import {
+  AlertCircleIcon,
   ArrowLeftIcon,
   CalendarPlusIcon,
+  CheckIcon,
+  ChevronRightIcon,
   FileTextIcon,
   MonitorIcon,
   SchoolIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { applicationQuery, paymentQuery } from "../api.ts";
+import { api, applicationQuery, applicationsQuery, paymentQuery } from "../api.ts";
 import { useDraft } from "../draft.ts";
-import { formatBytes, schoolName } from "../format.ts";
-import { EVENT_TITLES, newestMove, STAGE_COPY, TURNS } from "../stage-copy.ts";
+import { formatBytes, formatFee, schoolName } from "../format.ts";
+import {
+  EVENT_TITLES,
+  newestMove,
+  PART_TITLES,
+  partStateText,
+  reregistrationCopy,
+  STAGE_COPY,
+  TURNS,
+  waitsOnFamily,
+} from "../stage-copy.ts";
 import { ApplicationHeader, NextStep, Road } from "../status-parts.tsx";
 
 /** The stages where the interview is still ahead, so the chosen way still matters. */
@@ -65,6 +96,14 @@ function Status() {
   });
   const { turn, title, next } = STAGE_COPY[application.stage];
   const newest = newestMove(application);
+  if (application.stage === "ENROLLED") return <Welcome application={application} />;
+  const reregistration =
+    application.stage === "REREGISTRATION" && application.reregistration
+      ? application.reregistration
+      : null;
+  const heading = reregistration
+    ? reregistrationCopy(reregistration.parts, application)
+    : { turn, title, body: next(application) };
   return (
     <>
       <Link
@@ -77,9 +116,13 @@ function Status() {
       <ApplicationHeader application={application} />
       {ubahan === "tertinggal" && <EditsNotSent />}
       {ubahan === "tersimpan" && draft && <EditsKept />}
-      <NextStep turn={TURNS[turn]} title={title} muted={application.stage === "NOT_ACCEPTED"}>
-        <p className="text-pretty">{next(application)}</p>
-        {newest?.reason && <Reason>{newest.reason}</Reason>}
+      <NextStep
+        turn={TURNS[heading.turn]}
+        title={heading.title}
+        muted={application.stage === "NOT_ACCEPTED"}
+      >
+        <p className="text-pretty">{heading.body}</p>
+        {newest?.reason && !reregistration && <Reason>{newest.reason}</Reason>}
         {application.stage === "PAYMENT_DUE" && application.registrationFee > 0 && (
           <Link
             to="/bayar/$applicationId"
@@ -105,6 +148,7 @@ function Status() {
           </Link>
         )}
       </NextStep>
+      {reregistration && <Parts application={application} reregistration={reregistration} />}
       {RESULT_STAGES.has(application.stage) && (
         <SchoolMessage
           text={application.schoolMessage}
@@ -116,6 +160,250 @@ function Status() {
           Wawancara:{" "}
           {application.interviewMode === "ONLINE" ? "lewat video call" : "datang ke sekolah"}
         </p>
+      )}
+      <Road
+        stage={application.stage}
+        finished={finishedMilestones(application.events, {
+          registrationFee: application.registrationFee,
+        })}
+      />
+      <History events={application.events} />
+      {application.stage === "REREGISTRATION" && <Withdraw application={application} />}
+    </>
+  );
+}
+
+const PART_ROUTES = {
+  PAYMENT: "/bayar/$applicationId",
+  DOCUMENTS: "/dokumen/$applicationId",
+  AGREEMENT: "/ketentuan/$applicationId",
+} as const satisfies Record<ReregistrationPart, string>;
+
+const PART_ACTIONS: Record<ReregistrationPart, { DUE: string; RETURNED: string }> = {
+  PAYMENT: { DUE: "Bayar", RETURNED: "Kirim ulang bukti" },
+  DOCUMENTS: { DUE: "Unggah dokumen", RETURNED: "Perbaiki dokumen" },
+  AGREEMENT: { DUE: "Baca dan setujui", RETURNED: "Baca dan setujui" },
+};
+
+/** What sent a part back, so the row can say it beside the button. */
+const SENT_BACK: Partial<Record<ReregistrationPart, FamilyCommand>> = {
+  PAYMENT: "REJECT_REREGISTRATION_PAYMENT",
+  DOCUMENTS: "REQUEST_REREGISTRATION_FIX",
+};
+
+/** One row per part. A part waiting on the family carries its button; the rest say where they stand. */
+function Parts({
+  application,
+  reregistration,
+}: {
+  application: FamilyApplication;
+  reregistration: FamilyReregistration;
+}) {
+  const { parts } = reregistration;
+  const first = REREGISTRATION_PARTS.find((part) => waitsOnFamily(parts[part]));
+  return (
+    <section className="grid gap-1">
+      <h2 className="pb-2 font-semibold">Daftar ulang</h2>
+      <ol className="grid">
+        {REREGISTRATION_PARTS.map((part) => {
+          const state = parts[part];
+          const mine = waitsOnFamily(state);
+          const sentBack = SENT_BACK[part];
+          const reason =
+            state === "RETURNED" && sentBack
+              ? application.events.findLast((event) => event.command === sentBack)?.reason
+              : null;
+          const target = { to: PART_ROUTES[part], params: { applicationId: application.id } };
+          return (
+            <li
+              key={part}
+              className="grid gap-2 border-b border-border py-3.5 first:pt-0 last:border-b-0"
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <h3 className={cn("min-w-0 wrap-anywhere", mine && "font-semibold")}>
+                  {PART_TITLES[part]}
+                </h3>
+                <StateMark state={state}>{partStateText(part, state)}</StateMark>
+              </div>
+              <p className="text-sm text-pretty wrap-anywhere text-muted-foreground">
+                {partDetail(part, reregistration)}
+              </p>
+              {reason && <Reason>{reason}</Reason>}
+              {mine ? (
+                <Link
+                  {...target}
+                  className={cn(
+                    buttonVariants({
+                      size: "touch",
+                      variant: part === first ? "default" : "outline",
+                    }),
+                    "justify-center",
+                  )}
+                >
+                  {PART_ACTIONS[part][state]}
+                </Link>
+              ) : (
+                canLook(part, reregistration) && (
+                  <Link
+                    {...target}
+                    aria-label={`Lihat ${PART_TITLES[part].toLowerCase()}`}
+                    className="inline-flex min-h-11 w-fit items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground"
+                  >
+                    Lihat <ChevronRightIcon aria-hidden className="size-4" />
+                  </Link>
+                )
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+/** A part has something to open once anything was sent, or when the text is there to read. */
+function canLook(part: ReregistrationPart, { parts, fee, agreement }: FamilyReregistration) {
+  const state = parts[part];
+  if (state === "UNAVAILABLE") return false;
+  if (part === "PAYMENT") return fee !== 0;
+  // The document page only takes uploads, so there is nothing to open once they are sent.
+  if (part === "DOCUMENTS") return false;
+  return agreement !== null;
+}
+
+function partDetail(part: ReregistrationPart, reregistration: FamilyReregistration) {
+  const { fee, proofSentAt, documentsRequired, agreement, accepted } = reregistration;
+  if (part === "PAYMENT") {
+    if (fee === null) return "Sekolah belum menetapkan biayanya.";
+    if (fee === 0) return "Tidak ada biaya daftar ulang di sekolah ini.";
+    return proofSentAt
+      ? `${formatFee(fee)} · bukti dikirim ${formatDateTime(proofSentAt)}`
+      : `${formatFee(fee)}, transfer ke rekening sekolah`;
+  }
+  if (part === "DOCUMENTS") {
+    if (documentsRequired > 0) return `${documentsRequired} dokumen wajib`;
+    return reregistration.parts.DOCUMENTS === "DONE"
+      ? "Sekolah tidak meminta dokumen tambahan."
+      : "Dokumen tambahan, kalau ada";
+  }
+  if (accepted) {
+    return `Disetujui ${accepted.typedName}, ${formatDateTime(accepted.at)} · versi ${accepted.version}`;
+  }
+  return agreement
+    ? `Versi ${agreement.version}, diperbarui ${formatDate(agreement.savedAt)}`
+    : "Sekolah belum menuliskan ketentuannya.";
+}
+
+/** The document pages' marks: a tick for done, a warning for a fix. */
+function StateMark({ state, children }: { state: PartState; children: ReactNode }) {
+  return (
+    <span
+      className={cn(
+        "flex shrink-0 items-center gap-1.5 text-sm",
+        state === "DONE" && "text-success",
+        state === "RETURNED" && "text-warning",
+        (state === "DUE" || state === "UNAVAILABLE") && "text-muted-foreground",
+      )}
+    >
+      {state === "DONE" && <CheckIcon aria-hidden className="size-4 shrink-0" />}
+      {state === "RETURNED" && <AlertCircleIcon aria-hidden className="size-4 shrink-0" />}
+      {children}
+    </span>
+  );
+}
+
+function Withdraw({ application }: { application: FamilyApplication }) {
+  const { account } = Route.useRouteContext();
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [key] = useState(() => crypto.randomUUID());
+  const withdraw = useMutation({
+    mutationFn: () =>
+      api.applicant.applications.withdraw({ applicationId: application.id, idempotencyKey: key }),
+    onSuccess: async () => {
+      setOpen(false);
+      await queryClient.invalidateQueries({ queryKey: applicationsQuery(account.id).queryKey });
+    },
+  });
+  return (
+    <AlertDialog open={open} onOpenChange={setOpen}>
+      <AlertDialogTrigger className="min-h-11 justify-self-start text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">
+        Batalkan pendaftaran
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Batalkan pendaftaran {application.childName}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            {application.childName} tidak akan jadi siswa {schoolName(application.schoolKey)}.
+            Pembatalan tidak bisa diurungkan, dan biaya yang sudah dibayar mengikuti ketentuan
+            sekolah.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {withdraw.isError && (
+          <p role="alert" className="text-sm text-destructive">
+            Pembatalan belum terkirim. Coba lagi.
+          </p>
+        )}
+        <AlertDialogFooter>
+          <AlertDialogCancel>Jangan batalkan</AlertDialogCancel>
+          <AlertDialogAction
+            variant="destructive"
+            disabled={withdraw.isPending}
+            onClick={() => withdraw.mutate()}
+          >
+            Batalkan pendaftaran
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/** The end of the road: the school's own next steps, and what was done to get here. */
+function Welcome({ application }: { application: FamilyApplication }) {
+  const school = schoolName(application.schoolKey);
+  const enrolledAt = application.events.findLast(
+    (event) => event.command === "CONFIRM_ENROLLMENT",
+  )?.at;
+  const done = application.reregistration;
+  return (
+    <>
+      <Link
+        to="/"
+        className="-mb-4 inline-flex min-h-11 items-center gap-1.5 justify-self-start text-sm font-medium text-muted-foreground hover:text-foreground"
+      >
+        <ArrowLeftIcon aria-hidden className="size-4" />
+        Semua pendaftaran
+      </Link>
+      <ApplicationHeader application={application} />
+      <section className="grid gap-1.5 rounded-xl bg-success-tint p-[min(1.25rem,6vw)] wrap-anywhere">
+        <p className="text-sm font-medium text-success">{TURNS.NOBODY}</p>
+        <h2 className="text-lg font-semibold text-balance">Selamat datang di {school}</h2>
+        <p className="text-pretty">
+          {application.childName} resmi menjadi siswa
+          {enrolledAt ? ` sejak ${formatDate(enrolledAt)}` : ""}.
+        </p>
+      </section>
+      {application.schoolMessage ? (
+        <section className="grid gap-2 wrap-anywhere">
+          <h2 className="font-semibold">Langkah berikutnya dari {school}</h2>
+          <p className="text-pretty whitespace-pre-line">{application.schoolMessage}</p>
+        </section>
+      ) : (
+        <p className="text-pretty text-muted-foreground">
+          Sekolah akan mengabari langkah berikutnya. Kalau ada yang ingin kamu tanyakan, hubungi
+          panitia PPDB {school}.
+        </p>
+      )}
+      {done && (
+        <dl className="grid gap-2 border-t border-border pt-6 text-sm">
+          {REREGISTRATION_PARTS.map((part) => (
+            <div key={part} className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] gap-2">
+              <dt className="text-muted-foreground">{PART_TITLES[part]}</dt>
+              <dd className="wrap-anywhere">{partDetail(part, done)}</dd>
+            </div>
+          ))}
+        </dl>
       )}
       <Road
         stage={application.stage}
