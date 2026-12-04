@@ -137,8 +137,9 @@ function Queue({
                 <span className="shrink-0">{formatWaited(proof.sentAt)}</span>
               </div>
               <div className="flex min-w-0 items-center justify-between gap-3 text-sm text-muted-foreground">
-                <span className="shrink-0">
+                <span className="flex shrink-0 items-center gap-2">
                   <SchoolMark school={proof.schoolKey} />
+                  {proof.purpose === "REREGISTRATION" && <span>Daftar ulang</span>}
                 </span>
                 {proof.pastCycle && (
                   <span className="min-w-0 truncate text-right text-xs" title={proof.pastCycle}>
@@ -223,7 +224,9 @@ function TopBar({ proof, canApprove }: { proof: ProofToReview; canApprove: boole
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-8 gap-y-3 border-y border-border py-3">
       <div className="grid">
-        <span className="text-xs text-muted-foreground">Tagihan</span>
+        <span className="text-xs text-muted-foreground">
+          {proof.purpose === "REREGISTRATION" ? "Tagihan daftar ulang" : "Tagihan"}
+        </span>
         <span className="text-xl font-semibold tracking-tight tabular-nums">
           {formatRupiah(proof.amountDue)}
         </span>

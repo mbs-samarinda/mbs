@@ -155,7 +155,7 @@ function Queue({
               <span className="text-xs text-muted-foreground tabular-nums">
                 {row.stage === "SCREENING"
                   ? "Siap diseleksi"
-                  : `${formatCount(row.documentCount)} dokumen`}
+                  : `${formatCount(row.documentCount)} dokumen${row.stage === "REREGISTRATION" ? " daftar ulang" : ""}`}
               </span>
             </Link>
           </li>
