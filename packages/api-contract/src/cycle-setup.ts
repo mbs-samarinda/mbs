@@ -63,8 +63,7 @@ export type SetupGap = z.infer<typeof SetupGap>;
 
 export const NotReady = z.object({ gaps: z.array(SetupGap) });
 
-/** How many children of the cycle are still in registrasi ulang. */
-export const StillReregistering = z.object({ count: z.int().positive() });
+export const UnfinishedApplications = z.object({ count: z.int().positive() });
 
 export const AgreementVersion = z.object({
   id: z.uuid(),

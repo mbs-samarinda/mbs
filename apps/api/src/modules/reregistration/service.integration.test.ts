@@ -6,7 +6,7 @@ import {
   AgreementChangedError,
   AlreadyHandledError,
   NotFoundError,
-  StillReregisteringError,
+  UnfinishedApplicationsError,
 } from "../../errors.ts";
 import { resetTables } from "../../test/reset.ts";
 import { setAdmissionCycleStatus } from "../admission/service.ts";
@@ -449,12 +449,12 @@ describe("documents a school sets after publishing", () => {
 });
 
 describe("archiving the cycle", () => {
-  it("waits until no child of it is still re-registering", async () => {
+  it("waits until every application in it has finished", async () => {
     const child = await accepted();
     await setAdmissionCycleStatus(db, staff, { cycleId, status: "CLOSED" });
     await expect(
       setAdmissionCycleStatus(db, staff, { cycleId, status: "ARCHIVED" }),
-    ).rejects.toBeInstanceOf(StillReregisteringError);
+    ).rejects.toBeInstanceOf(UnfinishedApplicationsError);
 
     await withdraw(
       db,
@@ -546,7 +546,7 @@ describe("a child carried from an earlier cycle", () => {
     return child;
   }
 
-  it("stays on the board and the enrolled list when enrolled after the new cycle opened", async () => {
+  it("stays on the board and the enrolled list when enrolled after the new cycle opened, even before its registration date", async () => {
     const before = await ready();
     const after = await ready();
     await enroll([before.applicationId]);
@@ -558,13 +558,24 @@ describe("a child carried from an earlier cycle", () => {
       .update(schema.admissionCycles)
       .set({ status: "CLOSED" })
       .where(eq(schema.admissionCycles.id, cycleId));
-    await db.insert(schema.admissionCycles).values({
-      name: "2028/2029",
-      registrationOpenAt: new Date(Date.now() - DAY),
-      registrationCloseAt: new Date(Date.now() + 30 * DAY),
-      resultPublishAt: new Date(Date.now() + 60 * DAY),
-      defaultFee: 0,
-      status: "OPEN",
+    const [next] = await db
+      .insert(schema.admissionCycles)
+      .values({
+        name: "2028/2029",
+        registrationOpenAt: new Date(Date.now() + 7 * DAY),
+        registrationCloseAt: new Date(Date.now() + 30 * DAY),
+        resultPublishAt: new Date(Date.now() + 60 * DAY),
+        defaultFee: 0,
+        status: "OPEN",
+      })
+      .returning();
+    await db.insert(schema.auditLogs).values({
+      actorType: "STAFF",
+      actorId: staff.id,
+      action: "cycle.setStatus",
+      entityType: "admission_cycles",
+      entityId: next!.id,
+      createdAt: new Date(Date.now() - DAY),
     });
 
     expect((await enroll([after.applicationId])).enrolled).toEqual([after.applicationId]);

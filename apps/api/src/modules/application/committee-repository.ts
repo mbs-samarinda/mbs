@@ -67,9 +67,23 @@ export const currentCycleId = sql`(
 /** True for an application the current cycle did not register. */
 export const fromPastCycle = ne(applications.admissionCycleId, currentCycleId);
 
-const currentCycleOpenAt = sql`(
-  select ${admissionCycles.registrationOpenAt} from ${admissionCycles}
-  where ${admissionCycles.id} = ${currentCycleId}
+/**
+ * When the current cycle opened: its first status change, which is always to
+ * OPEN, or its registration date when no audit row says so. A cycle can open
+ * before that date, and a child enrolled in between belongs to it.
+ */
+const currentCycleOpenedAt = sql`(
+  select least(
+    c.registration_open_at,
+    (
+      select min(opened.created_at) from ${auditLogs} opened
+      where opened.action = 'cycle.setStatus'
+        and opened.entity_type = 'admission_cycles'
+        and opened.entity_id = c.id::text
+    )
+  )
+  from ${admissionCycles} c
+  where c.id = ${currentCycleId}
 )`;
 
 /**
@@ -91,7 +105,7 @@ export function inCommitteeScope(schoolKeys: readonly SchoolKey[]) {
       notInArray(applications.stage, [...END_STAGES]),
       and(
         eq(applications.stage, "ENROLLED"),
-        sql`${applications.stageChangedAt} >= ${currentCycleOpenAt}`,
+        sql`${applications.stageChangedAt} >= ${currentCycleOpenedAt}`,
       ),
     ),
   );

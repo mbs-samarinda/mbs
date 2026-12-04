@@ -13,7 +13,6 @@ export type EventMailInput = {
   reason: string | null;
   appUrl: string;
   interview: InterviewMail | null;
-  /** The school's words for a result or an enrollment, set only on those. */
   schoolMessage: string | null;
 };
 

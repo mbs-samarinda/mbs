@@ -486,6 +486,7 @@ function DecisionArea({
       await queryClient.invalidateQueries({ queryKey: ["decisions"] });
       await queryClient.invalidateQueries({ queryKey: ["applications"] });
       await queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      await queryClient.invalidateQueries({ queryKey: ["reregistration"] });
     },
     onError: async (error, decision) => {
       const code = codeOf(error);

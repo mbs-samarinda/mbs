@@ -29,13 +29,13 @@ import {
   NotFoundError,
   NotReadyError,
   PublishedError,
-  StillReregisteringError,
+  UnfinishedApplicationsError,
 } from "../../errors.ts";
 import { appendAuditLog } from "../audit.ts";
 import { requireSchoolAccess, type StaffContext } from "../auth/authorization.ts";
 import {
   copySchoolSetup,
-  countReregistering,
+  countUnfinished,
   findCurrentCycleForSchool,
   findCycleById,
   findCycleForUpdate,
@@ -367,8 +367,8 @@ export async function setAdmissionCycleStatus(
       requireReadyToOpen(existing, await readSchools(tx, existing));
     }
     if (input.status === "ARCHIVED") {
-      const reregistering = await countReregistering(tx, input.cycleId);
-      if (reregistering > 0) throw new StillReregisteringError(reregistering);
+      const unfinished = await countUnfinished(tx, input.cycleId);
+      if (unfinished > 0) throw new UnfinishedApplicationsError(unfinished);
     }
 
     await updateCycleStatus(tx, input.cycleId, input.status).catch((error: unknown) => {

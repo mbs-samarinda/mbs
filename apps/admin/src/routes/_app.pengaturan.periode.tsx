@@ -4,7 +4,7 @@ import {
   NotReady,
   SaveCycleInput,
   SETUP_GAPS,
-  StillReregistering,
+  UnfinishedApplications,
   type AdmissionCycle,
   type ChangeValue,
   type CycleChange,
@@ -401,10 +401,10 @@ function refusal(error: Error) {
   if (error instanceof ORPCError && error.code === "ANOTHER_CYCLE_OPEN") {
     return "Satu periode lain masih dibuka. Tutup dulu periode itu.";
   }
-  if (error instanceof ORPCError && error.code === "STILL_REREGISTERING") {
-    const still = StillReregistering.safeParse(error.data);
-    const children = still.success ? `${formatCount(still.data.count)} anak` : "Anak";
-    return `${children} di periode ini masih daftar ulang. Arsipkan setelah semuanya selesai.`;
+  if (error instanceof ORPCError && error.code === "UNFINISHED_APPLICATIONS") {
+    const unfinished = UnfinishedApplications.safeParse(error.data);
+    const children = unfinished.success ? `${formatCount(unfinished.data.count)} anak` : "Anak";
+    return `${children} di periode ini belum selesai. Arsipkan setelah semuanya selesai.`;
   }
   if (error instanceof ORPCError && error.code === "NOT_READY") {
     return "Ada bagian wajib yang belum lengkap. Muat ulang halaman untuk melihatnya.";

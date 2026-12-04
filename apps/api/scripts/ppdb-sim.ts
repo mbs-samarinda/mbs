@@ -17,7 +17,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { loadConfig } from "../src/config/env.ts";
-import { PublishedError } from "../src/errors.ts";
+import { PublishedError, UnfinishedApplicationsError } from "../src/errors.ts";
 import {
   listNewestAgreements,
   listSchoolKeysTakingPart,
@@ -246,19 +246,26 @@ const CycleState = z.enum(["open", "upcoming", "closed", "none"]);
 async function setCycle(db: Database, state: z.infer<typeof CycleState>, args: Args) {
   const setStatus = (cycleId: string, status: "OPEN" | "CLOSED" | "ARCHIVED") =>
     setAdmissionCycleStatus(db, SIM_STAFF, { cycleId, status });
+  // A cycle with children still in progress cannot be archived, so it stays
+  // closed and its children keep going.
+  const archive = (cycleId: string) =>
+    setStatus(cycleId, "ARCHIVED").catch((error: unknown) => {
+      if (!(error instanceof UnfinishedApplicationsError)) throw error;
+      print(`cycle ${cycleId} kept CLOSED: ${error.data.count} applications unfinished`);
+    });
   const cycles = await listAdmissionCycles(db);
   const existing = cycles.find(({ status }) => status === "OPEN");
 
   for (const cycle of cycles) {
     if (cycle.status === "CLOSED") {
       // oxlint-disable-next-line eslint/no-await-in-loop
-      await setStatus(cycle.id, "ARCHIVED");
+      await archive(cycle.id);
     }
   }
   if (state === "none") {
     if (existing) {
       await setStatus(existing.id, "CLOSED");
-      await setStatus(existing.id, "ARCHIVED");
+      await archive(existing.id);
     }
     print("cycle none");
     return;

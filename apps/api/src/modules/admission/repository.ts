@@ -1,6 +1,7 @@
 import type { CycleStatus, DocumentStage, DocumentType } from "@mbs/api-contract";
 import { schema, type Database, type Transaction } from "@mbs/db";
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { END_STAGES } from "@mbs/school-config";
+import { and, asc, desc, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
 
 type Executor = Database | Transaction;
 
@@ -153,14 +154,14 @@ export async function findOpenCycleOtherThan(db: Executor, cycleId: string) {
   return rows[0] ?? null;
 }
 
-export async function countReregistering(db: Executor, cycleId: string) {
+export async function countUnfinished(db: Executor, cycleId: string) {
   const [row] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(schema.applications)
     .where(
       and(
         eq(schema.applications.admissionCycleId, cycleId),
-        eq(schema.applications.stage, "REREGISTRATION"),
+        notInArray(schema.applications.stage, [...END_STAGES]),
       ),
     );
   return row?.count ?? 0;

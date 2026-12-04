@@ -42,4 +42,4 @@ Preconditions:
 - A new agreement version is an insert, so it can be added by SQL on the throwaway database to test that an acceptance keeps pointing at its old version.
 - Each `drive` call opens a fresh page: start every call with `goto:`.
 - The API does not reload on a code change. After editing `apps/api`, run `stack.sh api-off` then `api-on`.
-- The Periode screen refuses `Arsipkan` while a child of that cycle is still in `REREGISTRATION`, and says how many.
+- The Periode screen refuses `Arsipkan` while any application of that cycle has not reached an end stage, and says how many. `stack.sh sim -- cycle ...` then leaves that cycle `CLOSED` and says so.

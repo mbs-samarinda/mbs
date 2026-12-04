@@ -191,7 +191,6 @@ const SENT_BACK: Partial<Record<ReregistrationPart, FamilyCommand>> = {
   DOCUMENTS: "REQUEST_REREGISTRATION_FIX",
 };
 
-/** One row per part. A part waiting on the family carries its button; the rest say where they stand. */
 function Parts({
   application,
   reregistration,
@@ -297,7 +296,6 @@ function partDetail(part: ReregistrationPart, reregistration: FamilyReregistrati
     : "Sekolah belum menuliskan ketentuannya.";
 }
 
-/** The same parts once enrolled, said as finished. */
 function doneDetail(part: ReregistrationPart, reregistration: FamilyReregistration) {
   const { fee, documentsRequired } = reregistration;
   if (part === "PAYMENT") return fee ? `${formatFee(fee)}, lunas` : "Tidak ada biaya";
@@ -307,7 +305,6 @@ function doneDetail(part: ReregistrationPart, reregistration: FamilyReregistrati
   return partDetail(part, reregistration);
 }
 
-/** The document pages' marks: a tick for done, a warning for a fix. */
 function StateMark({ state, children }: { state: PartState; children: ReactNode }) {
   return (
     <span
@@ -372,7 +369,6 @@ function Withdraw({ application }: { application: FamilyApplication }) {
   );
 }
 
-/** The end of the road: the school's own next steps, and what was done to get here. */
 function Welcome({ application }: { application: FamilyApplication }) {
   const school = schoolName(application.schoolKey);
   const enrolledAt = application.events.findLast(
