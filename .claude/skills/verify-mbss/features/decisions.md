@@ -11,7 +11,7 @@ The committee decides each interviewed child on the Keputusan board, Diterima or
 - **Late decision.** After the publish time, any click first shows `Pengumuman sudah lewat` and `Simpan dan umumkan`; saving publishes in the same transaction. The server refuses `publishNow: false` then (`PUBLISH_TIME_PASSED`).
 - **Locked.** A published decision shows `Keluarga sudah menerima hasilnya, jadi keputusan ini tidak bisa diubah lagi.` and no buttons. The server answers `PUBLISHED`.
 - **Principal.** The decision as text and `Kepala sekolah hanya melihat. Keputusan diambil panitia.` The server answers `FORBIDDEN`.
-- **Family result.** Accepted: `Diterima di <sekolah>` with the three registrasi ulang parts (see [Registrasi ulang](./reregistration.md)), and `Pesan dari <sekolah>` from the cycle's `acceptedInstructions`. Not accepted: a grey `Tidak diterima` card and `rejectedInstructions`. With no message, `Kalau ada yang ingin kamu tanyakan, hubungi panitia PPDB <sekolah>.`
+- **Family result.** Accepted: `Diterima di <sekolah>` with the three registrasi ulang parts (see [Registrasi ulang](./reregistration.md)), and `Pesan dari <sekolah>` from the cycle's `acceptedInstructions`. Not accepted: a grey `Tidak diterima` card ending in `hubungi panitia PPDB <sekolah>.`, then `rejectedInstructions` if set. Accepted with no message shows `Kalau ada yang ingin kamu tanyakan, hubungi panitia PPDB <sekolah>.`
 
 ## How to get to it (user POV)
 

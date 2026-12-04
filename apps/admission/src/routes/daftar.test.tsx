@@ -909,7 +909,19 @@ describe("the status page", () => {
     expect(screen.queryByRole("button", { name: "Batalkan pendaftaran" })).toBeNull();
   });
 
-  it("tells a child who was not accepted plainly, and who to ask when the school wrote nothing", async () => {
+  it("tells a child who was not accepted plainly, and who to ask even when the school wrote a message", async () => {
+    stubApi({
+      ...READY,
+      [GET]: [{ body: applicationOf({ stage: "NOT_ACCEPTED", schoolMessage: "Terima kasih." }) }],
+    });
+    open(`/status/${APPLICATION_ID}`);
+    expect(
+      await screen.findByRole("heading", { name: "Pesan dari SMP Islam Terpadu Madina" }),
+    ).toBeVisible();
+    expect(screen.getAllByText(/hubungi panitia PPDB SMP Islam Terpadu Madina/)).toHaveLength(1);
+  });
+
+  it("names who to ask once when a not-accepted child's school wrote nothing", async () => {
     stubApi({
       ...READY,
       [GET]: [{ body: applicationOf({ stage: "NOT_ACCEPTED", schoolMessage: null }) }],
@@ -919,11 +931,7 @@ describe("the status page", () => {
     expect(
       screen.getByText(/Aisyah Putri tidak diterima di SMP Islam Terpadu Madina/),
     ).toBeVisible();
-    expect(
-      screen.getByText(
-        "Kalau ada yang ingin kamu tanyakan, hubungi panitia PPDB SMP Islam Terpadu Madina.",
-      ),
-    ).toBeVisible();
+    expect(screen.getAllByText(/hubungi panitia PPDB SMP Islam Terpadu Madina/)).toHaveLength(1);
   });
 });
 
