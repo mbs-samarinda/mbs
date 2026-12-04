@@ -24,9 +24,11 @@ import { z } from "zod";
 import {
   AnotherCycleOpenError,
   ConflictError,
+  InThePastError,
   isUniqueViolation,
   NotFoundError,
   NotReadyError,
+  PublishedError,
 } from "../../errors.ts";
 import { appendAuditLog } from "../audit.ts";
 import { requireSchoolAccess, type StaffContext } from "../auth/authorization.ts";
@@ -36,6 +38,7 @@ import {
   findCycleById,
   findCycleForUpdate,
   findOpenCycleOtherThan,
+  findResultProgress,
   insertAgreementVersion,
   insertCycle,
   listAgreementVersions,
@@ -197,6 +200,9 @@ export async function saveCycleSection(
     const cycle = await findCycleForUpdate(tx, input.cycleId);
     if (!cycle) throw new NotFoundError("No such cycle.");
     requireEditable(cycle.status);
+    if (input.section === "schedule") {
+      await requireSafePublishMove(tx, cycle, new Date(input.resultPublishAt));
+    }
 
     const before = fieldsOf(cycle, await readSchools(tx, cycle));
     await writeSection(tx, actor, input);
@@ -384,6 +390,19 @@ function requireEditable(status: CycleStatus) {
 }
 
 type CycleRow = NonNullable<Awaited<ReturnType<typeof findCycleById>>>;
+
+/**
+ * The worker publishes every waiting decision as soon as the announcement time
+ * has passed, and a published result cannot be taken back.
+ */
+async function requireSafePublishMove(tx: Transaction, cycle: CycleRow, next: Date) {
+  if (next.getTime() === cycle.resultPublishAt.getTime()) return;
+  const progress = await findResultProgress(tx, cycle.id);
+  if (progress.published) throw new PublishedError("Results of this cycle were already published.");
+  if (progress.decided && next.getTime() <= Date.now()) {
+    throw new InThePastError("Decided results would be published at once.");
+  }
+}
 
 async function readSchools(db: Executor, cycle: CycleRow): Promise<SchoolSetup[]> {
   const [settings, requirements, agreements] = await Promise.all([

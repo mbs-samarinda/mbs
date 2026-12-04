@@ -28,6 +28,13 @@ import {
   SaveCycleInput,
 } from "./cycle-setup.ts";
 import {
+  ApplicationDecision,
+  DecideInput,
+  Decided,
+  DecisionBoard,
+  ListDecisionsInput,
+} from "./decision.ts";
+import {
   ApplicationToReview,
   BeginDocumentUploadInput,
   ChooseInterviewModeInput,
@@ -82,6 +89,7 @@ import {
 export * from "./application.ts";
 export * from "./committee.ts";
 export * from "./cycle-setup.ts";
+export * from "./decision.ts";
 export * from "./document.ts";
 export * from "./interview.ts";
 export * from "./payment.ts";
@@ -245,6 +253,25 @@ export const contract = {
           CONFLICT: { status: 409 },
         }),
     },
+    /**
+     * A decision stays with the committee until the cycle's publish time.
+     * PUBLISHED: the family already has it. PUBLISH_TIME_PASSED: saving would
+     * tell the family at once, and the screen has not said so yet.
+     * ALREADY_HANDLED: the application left the board, for example withdrawn.
+     */
+    decisions: {
+      list: oc.input(ListDecisionsInput).output(DecisionBoard),
+      open: oc.input(z.object({ applicationId: z.uuid() })).output(ApplicationDecision),
+      decide: oc
+        .input(DecideInput)
+        .output(Decided)
+        .errors({
+          PUBLISHED: { status: 409 },
+          PUBLISH_TIME_PASSED: { status: 409 },
+          ALREADY_HANDLED: { status: 409 },
+          CONFLICT: { status: 409 },
+        }),
+    },
   },
   admin: {
     cycles: {
@@ -253,7 +280,17 @@ export const contract = {
       get: oc.input(CycleRef).output(CycleSetup),
       /** A draft that copies the bank, fees, documents and messages of the newest cycle. */
       create: oc.input(CreateCycleInput).output(AdmissionCycle),
-      save: oc.input(SaveCycleInput).output(CycleSetup),
+      /**
+       * PUBLISHED: a result is out, so the announcement time no longer moves.
+       * IN_THE_PAST: decisions wait, and a past time would publish them at once.
+       */
+      save: oc
+        .input(SaveCycleInput)
+        .output(CycleSetup)
+        .errors({
+          PUBLISHED: { status: 409 },
+          IN_THE_PAST: { status: 409 },
+        }),
       /** OPEN is refused until every gap that blocks opening is filled. */
       setStatus: oc
         .input(SetCycleStatusInput)

@@ -17,6 +17,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { loadConfig } from "../src/config/env.ts";
+import { PublishedError } from "../src/errors.ts";
 import { listSchoolKeysTakingPart } from "../src/modules/admission/repository.ts";
 import {
   createAdmissionCycle,
@@ -254,14 +255,20 @@ async function setCycle(db: Database, state: z.infer<typeof CycleState>, args: A
     defaultFee: args.fee ?? 250_000,
   };
   const cycleId = existing?.id ?? (await createAdmissionCycle(db, SIM_STAFF, values)).id;
-  await saveCycleSection(db, SIM_STAFF, {
-    section: "schedule",
-    cycleId,
-    ...values,
-    schools: SCHOOL_KEYS.map((schoolKey) => ({
-      schoolKey,
-      isEnabled: !args.off.includes(schoolKey),
-    })),
+  const schedule = (resultPublishAt: string) =>
+    saveCycleSection(db, SIM_STAFF, {
+      section: "schedule",
+      cycleId,
+      ...values,
+      resultPublishAt,
+      schools: SCHOOL_KEYS.map((schoolKey) => ({
+        schoolKey,
+        isEnabled: !args.off.includes(schoolKey),
+      })),
+    });
+  await schedule(values.resultPublishAt).catch((error: unknown) => {
+    if (!existing || !(error instanceof PublishedError)) throw error;
+    return schedule(existing.resultPublishAt);
   });
   await saveCycleSection(db, SIM_STAFF, {
     section: "fees",
@@ -388,8 +395,12 @@ async function walk(db: Database, args: Args) {
       }
 
       for (const [step, command] of path.entries()) {
+        // A board of only accepted children hides half of it, so every fourth one is not.
+        const notAccepted =
+          path[step + 1] === "PUBLISH_NOT_ACCEPTED" ||
+          (step === path.length - 1 && index % 4 === 3);
         const payload =
-          command === "DECIDE" && path[step + 1] === "PUBLISH_NOT_ACCEPTED"
+          command === "DECIDE" && notAccepted
             ? { payloadVersion: 1, decision: "NOT_ACCEPTED" }
             : SAMPLE_PAYLOADS[command];
         // oxlint-disable-next-line eslint/no-await-in-loop

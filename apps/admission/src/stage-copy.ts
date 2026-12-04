@@ -99,12 +99,12 @@ export const STAGE_COPY: Record<FamilyStage, StageCopy> = {
   },
   REREGISTRATION: {
     turn: "FAMILY",
-    title: "Diterima, menunggu daftar ulang",
+    title: "Diterima",
     at: "REREGISTRATION",
     next: (application) =>
       sentBack(application, "REQUEST_REREGISTRATION_FIX")
         ? "Ada bagian daftar ulang yang perlu diperbaiki. Caranya akan muncul di halaman ini."
-        : `Selamat, ${application.childName} diterima di ${schoolName(application.schoolKey)}. Cara daftar ulang akan muncul di halaman ini.`,
+        : `Selamat, ${application.childName} diterima di ${schoolName(application.schoolKey)}! Langkah berikutnya daftar ulang. Caranya akan muncul di halaman ini.`,
   },
   REREGISTRATION_REVIEW: {
     turn: "COMMITTEE",
@@ -128,10 +128,10 @@ export const STAGE_COPY: Record<FamilyStage, StageCopy> = {
   },
   NOT_ACCEPTED: {
     turn: "NOBODY",
-    title: "Belum diterima",
+    title: "Tidak diterima",
     at: null,
     next: ({ childName, schoolKey }) =>
-      `Mohon maaf, ${childName} belum diterima di ${schoolName(schoolKey)}. Terima kasih sudah mendaftar. Kalau ada yang ingin kamu tanyakan, hubungi panitia PPDB.`,
+      `Mohon maaf, ${childName} tidak diterima di ${schoolName(schoolKey)}. Keputusan ini diambil panitia setelah seleksi berkas dan wawancara.`,
   },
   WITHDRAWN: {
     turn: "NOBODY",
@@ -156,8 +156,8 @@ export const EVENT_TITLES: Record<FamilyCommand, string | ((actor: ActorType) =>
   RESCHEDULE_INTERVIEW: "Jadwal wawancara berubah",
   RECORD_ATTENDED: "Wawancara selesai",
   RECORD_NO_SHOW: "Tercatat tidak hadir di wawancara",
-  PUBLISH_ACCEPTED: "Diterima",
-  PUBLISH_NOT_ACCEPTED: "Belum diterima",
+  PUBLISH_ACCEPTED: "Hasil diumumkan: diterima",
+  PUBLISH_NOT_ACCEPTED: "Hasil diumumkan: tidak diterima",
   SUBMIT_REREGISTRATION: "Daftar ulang dikirim",
   REQUEST_REREGISTRATION_FIX: "Daftar ulang perlu diperbaiki",
   CONFIRM_ENROLLMENT: "Resmi terdaftar",

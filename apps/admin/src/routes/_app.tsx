@@ -25,6 +25,7 @@ import {
   MenuIcon,
   FileTextIcon,
   MessagesSquareIcon,
+  ScaleIcon,
   UserCogIcon,
   UsersIcon,
   WalletIcon,
@@ -36,6 +37,7 @@ import { EXACT_MATCH, schoolMarkClass, schoolShortName, Tile } from "../committe
 import { formatCount } from "../format.ts";
 import {
   dashboardQuery,
+  decisionBoardQuery,
   interviewDeskQuery,
   visitorQuery,
   waitingDocumentsQuery,
@@ -204,6 +206,10 @@ function Nav({
     ...interviewDeskQuery("WAITING"),
     select: (data) => data.pages[0]?.counts.waiting,
   });
+  const undecided = useInfiniteQuery({
+    ...decisionBoardQuery("UNDECIDED"),
+    select: (data) => data.pages[0]?.counts.undecided,
+  });
   const onList = pathname === "/pendaftar";
   const { tampil, sekolah }: { tampil?: unknown; sekolah?: unknown } = search;
   const ordered = SCHOOL_KEYS.filter((key) => schools.includes(key));
@@ -273,6 +279,16 @@ function Nav({
           <MessagesSquareIcon aria-hidden className="size-4 shrink-0" />
           <span className="flex-1">Wawancara</span>
           {count(waitingInterviews.data)}
+        </Link>
+        <Link
+          to="/keputusan"
+          className={NAV_ITEM}
+          aria-current={current(pathname === "/keputusan")}
+          onClick={onNavigate}
+        >
+          <ScaleIcon aria-hidden className="size-4 shrink-0" />
+          <span className="flex-1">Keputusan</span>
+          {count(undecided.data)}
         </Link>
       </div>
       {ordered.length > 0 && (

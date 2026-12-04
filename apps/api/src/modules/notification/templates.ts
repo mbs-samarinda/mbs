@@ -13,6 +13,8 @@ export type EventMailInput = {
   reason: string | null;
   appUrl: string;
   interview: InterviewMail | null;
+  /** The school's words to an accepted or a not accepted family, set only on a result. */
+  schoolMessage: string | null;
 };
 
 export type InterviewMail = {
@@ -130,14 +132,16 @@ export const TEMPLATES: { [K in TemplateKey]: Template<TemplateInput<K>> } = {
     happened: `${childName} tercatat tidak hadir di wawancara.`,
     next: "Panitia akan membuat jadwal baru dan mengabari kamu lewat email.",
   })),
-  "result-accepted": eventTemplate(2, ({ childName, schoolKey }) => ({
+  "result-accepted": eventTemplate(3, ({ childName, schoolKey, schoolMessage }) => ({
     subject: `Selamat, ${childName} diterima`,
     happened: `Selamat, ${childName} diterima di ${schoolName(schoolKey)}.`,
-    next: "Langkah berikutnya adalah daftar ulang. Kamu perlu membayar biayanya, mengunggah dokumen tambahan, dan menyetujui ketentuan sekolah.",
+    details: messageLines(schoolKey, schoolMessage),
+    next: "Langkah berikutnya adalah daftar ulang. Caranya akan muncul di halaman status pendaftaran kamu.",
   })),
-  "result-not-accepted": eventTemplate(1, ({ childName, schoolKey }) => ({
+  "result-not-accepted": eventTemplate(2, ({ childName, schoolKey, schoolMessage }) => ({
     subject: "Hasil pendaftaran",
-    happened: `Mohon maaf, ${childName} belum diterima di ${schoolName(schoolKey)}.`,
+    happened: `Mohon maaf, ${childName} tidak diterima di ${schoolName(schoolKey)}.`,
+    details: messageLines(schoolKey, schoolMessage),
     next: `Terima kasih sudah mendaftar. Kalau ada yang ingin kamu tanyakan, hubungi panitia PPDB ${schoolName(schoolKey)}.`,
   })),
   "reregistration-received": eventTemplate(2, ({ childName }) => ({
@@ -187,6 +191,12 @@ function interviewLines(interview: InterviewMail | null) {
     online ? `Tautan: ${interview.link}` : `Tempat: ${interview.place}`,
     ...(interview.message ? [interview.message] : []),
   ];
+}
+
+function messageLines(schoolKey: SchoolKey, message: string | null) {
+  if (!message) return [];
+  const lines = message.split("\n").map((line) => line.trim());
+  return [`Pesan dari ${schoolName(schoolKey)}:`, ...lines.filter(Boolean)];
 }
 
 function schoolName(key: SchoolKey) {

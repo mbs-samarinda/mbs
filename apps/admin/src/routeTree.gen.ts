@@ -13,6 +13,7 @@ import { Route as AppRouteImport } from "./routes/_app.tsx";
 import { Route as MasukRouteImport } from "./routes/masuk.tsx";
 import { Route as AppIndexRouteImport } from "./routes/_app.index.tsx";
 import { Route as AppDokumenRouteImport } from "./routes/_app.dokumen.tsx";
+import { Route as AppKeputusanRouteImport } from "./routes/_app.keputusan.tsx";
 import { Route as AppPembayaranRouteImport } from "./routes/_app.pembayaran.tsx";
 import { Route as AppPengaturanRouteImport } from "./routes/_app.pengaturan.tsx";
 import { Route as AppWawancaraRouteImport } from "./routes/_app.wawancara.tsx";
@@ -38,6 +39,11 @@ const AppIndexRoute = AppIndexRouteImport.update({
 const AppDokumenRoute = AppDokumenRouteImport.update({
   id: "/dokumen",
   path: "/dokumen",
+  getParentRoute: () => AppRoute,
+} as any);
+const AppKeputusanRoute = AppKeputusanRouteImport.update({
+  id: "/keputusan",
+  path: "/keputusan",
   getParentRoute: () => AppRoute,
 } as any);
 const AppPembayaranRoute = AppPembayaranRouteImport.update({
@@ -81,6 +87,7 @@ export interface FileRoutesByFullPath {
   "/": typeof AppIndexRoute;
   "/masuk": typeof MasukRoute;
   "/dokumen": typeof AppDokumenRoute;
+  "/keputusan": typeof AppKeputusanRoute;
   "/pembayaran": typeof AppPembayaranRoute;
   "/pengaturan": typeof AppPengaturanRouteWithChildren;
   "/wawancara": typeof AppWawancaraRoute;
@@ -92,6 +99,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   "/masuk": typeof MasukRoute;
   "/dokumen": typeof AppDokumenRoute;
+  "/keputusan": typeof AppKeputusanRoute;
   "/pembayaran": typeof AppPembayaranRoute;
   "/pengaturan": typeof AppPengaturanRouteWithChildren;
   "/wawancara": typeof AppWawancaraRoute;
@@ -106,6 +114,7 @@ export interface FileRoutesById {
   "/_app": typeof AppRouteWithChildren;
   "/masuk": typeof MasukRoute;
   "/_app/dokumen": typeof AppDokumenRoute;
+  "/_app/keputusan": typeof AppKeputusanRoute;
   "/_app/pembayaran": typeof AppPembayaranRoute;
   "/_app/pengaturan": typeof AppPengaturanRouteWithChildren;
   "/_app/wawancara": typeof AppWawancaraRoute;
@@ -121,6 +130,7 @@ export interface FileRouteTypes {
     | "/"
     | "/masuk"
     | "/dokumen"
+    | "/keputusan"
     | "/pembayaran"
     | "/pengaturan"
     | "/wawancara"
@@ -132,6 +142,7 @@ export interface FileRouteTypes {
   to:
     | "/masuk"
     | "/dokumen"
+    | "/keputusan"
     | "/pembayaran"
     | "/pengaturan"
     | "/wawancara"
@@ -145,6 +156,7 @@ export interface FileRouteTypes {
     | "/_app"
     | "/masuk"
     | "/_app/dokumen"
+    | "/_app/keputusan"
     | "/_app/pembayaran"
     | "/_app/pengaturan"
     | "/_app/wawancara"
@@ -188,6 +200,13 @@ declare module "@tanstack/react-router" {
       path: "/dokumen";
       fullPath: "/dokumen";
       preLoaderRoute: typeof AppDokumenRouteImport;
+      parentRoute: typeof AppRoute;
+    };
+    "/_app/keputusan": {
+      id: "/_app/keputusan";
+      path: "/keputusan";
+      fullPath: "/keputusan";
+      preLoaderRoute: typeof AppKeputusanRouteImport;
       parentRoute: typeof AppRoute;
     };
     "/_app/pembayaran": {
@@ -258,6 +277,7 @@ const AppPengaturanRouteWithChildren = AppPengaturanRoute._addFileChildren(
 
 interface AppRouteChildren {
   AppDokumenRoute: typeof AppDokumenRoute;
+  AppKeputusanRoute: typeof AppKeputusanRoute;
   AppPembayaranRoute: typeof AppPembayaranRoute;
   AppPengaturanRoute: typeof AppPengaturanRouteWithChildren;
   AppWawancaraRoute: typeof AppWawancaraRoute;
@@ -268,6 +288,7 @@ interface AppRouteChildren {
 
 const AppRouteChildren: AppRouteChildren = {
   AppDokumenRoute: AppDokumenRoute,
+  AppKeputusanRoute: AppKeputusanRoute,
   AppPembayaranRoute: AppPembayaranRoute,
   AppPengaturanRoute: AppPengaturanRouteWithChildren,
   AppWawancaraRoute: AppWawancaraRoute,

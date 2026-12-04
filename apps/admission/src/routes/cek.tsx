@@ -297,7 +297,7 @@ const NEXT: Record<FamilyStage, (status: CheckedStatus) => string> = {
   NOT_ADVANCED: ({ childName }) =>
     `Mohon maaf, pendaftaran ${childName} berhenti di seleksi berkas. Catatan panitia bisa dibaca lewat akun yang mendaftarkannya.`,
   NOT_ACCEPTED: ({ childName, schoolKey }) =>
-    `Mohon maaf, ${childName} belum diterima di ${schoolName(schoolKey)}. Terima kasih sudah mendaftar.`,
+    `Mohon maaf, ${childName} tidak diterima di ${schoolName(schoolKey)}. Terima kasih sudah mendaftar.`,
   WITHDRAWN: ({ schoolKey }) =>
     `Kalau ada yang ingin ditanyakan, hubungi panitia PPDB ${schoolName(schoolKey)}.`,
 };

@@ -1,8 +1,11 @@
+import type { Decision } from "@mbs/api-contract";
 import { schema, type Database, type Transaction } from "@mbs/db";
 import { isSchoolKey, SIGN_IN_CODE_TEMPLATE, type SchoolKey } from "@mbs/school-config";
 import { and, desc, eq, gt, inArray, sql, type SQL } from "drizzle-orm";
 
 import { findLatestProfileVersion } from "../application/repository.ts";
+import { TRANSITIONS } from "../application/stages.ts";
+import { findSchoolMessage } from "../decision/repository.ts";
 import { interviewCalendar } from "../interview/calendar.ts";
 import { loadForFamily } from "../interview/repository.ts";
 import type { Attachment } from "./email.ts";
@@ -12,6 +15,11 @@ export type NotificationRow = typeof schema.notifications.$inferSelect;
 
 export type OutboxSettings = {
   familyAppUrl: string;
+};
+
+const RESULT_OUTCOME: Partial<Record<EventTemplateKey, Decision>> = {
+  [TRANSITIONS.PUBLISH_ACCEPTED.notification]: "ACCEPTED",
+  [TRANSITIONS.PUBLISH_NOT_ACCEPTED.notification]: "NOT_ACCEPTED",
 };
 
 export async function enqueueEventEmails(
@@ -38,6 +46,8 @@ export async function enqueueEventEmails(
   if (!profile) throw new Error("An application has no form.");
 
   const interview = input.interviewId ? await loadForFamily(tx, input.interviewId) : null;
+  const outcome = RESULT_OUTCOME[input.template];
+  const schoolMessage = outcome ? await findSchoolMessage(tx, input.applicationId, outcome) : null;
   const template = TEMPLATES[input.template];
   const rendered = template.render({
     childName: profile.data.childFullName,
@@ -52,6 +62,7 @@ export async function enqueueEventEmails(
       link: interview.link,
       message: interview.message,
     },
+    schoolMessage,
   });
 
   await tx

@@ -1,6 +1,11 @@
 import { fetchAccount } from "@mbs/api-client/auth";
 import { createApiClient, ORPCError } from "@mbs/api-client/rpc";
-import type { InterviewTab, ListApplicationsInput, SchoolKey } from "@mbs/api-contract";
+import type {
+  DecisionTab,
+  InterviewTab,
+  ListApplicationsInput,
+  SchoolKey,
+} from "@mbs/api-contract";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 export const api = createApiClient();
@@ -159,4 +164,19 @@ export const busyQuery = (interviewerStaffId: string, date: string) =>
   queryOptions({
     queryKey: ["interviews", "busy", interviewerStaffId, date],
     queryFn: () => api.staff.interviews.busy({ interviewerStaffId, date }),
+  });
+
+export const decisionBoardQuery = (tab: DecisionTab) =>
+  infiniteQueryOptions({
+    queryKey: ["decisions", "board", tab],
+    queryFn: ({ pageParam }) => api.staff.decisions.list({ tab, page: pageParam }),
+    initialPageParam: 1,
+    getNextPageParam: (last) =>
+      last.page * last.pageSize < last.total ? last.page + 1 : undefined,
+  });
+
+export const applicationDecisionQuery = (applicationId: string) =>
+  queryOptions({
+    queryKey: ["decisions", "one", applicationId],
+    queryFn: () => api.staff.decisions.open({ applicationId }),
   });

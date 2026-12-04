@@ -818,4 +818,54 @@ describe("the status page", () => {
     expect(await screen.findByText(other.email)).toBeVisible();
     expect(screen.queryByText("Aisyah Putri")).toBeNull();
   });
+
+  it("waits for the announcement with its date, and shows no school message", async () => {
+    stubApi({ ...READY, [GET]: [{ body: applicationOf({ stage: "INTERVIEWED" }) }] });
+    open(`/status/${APPLICATION_ID}`);
+    expect(await screen.findByRole("heading", { name: "Menunggu pengumuman" })).toBeVisible();
+    expect(screen.getByText(/diumumkan di halaman ini pada 1 Mei 2099/)).toBeVisible();
+    expect(screen.queryByText(/Pesan dari/)).toBeNull();
+  });
+
+  it("shows an accepted child the next step and the school's message", async () => {
+    stubApi({
+      ...READY,
+      [GET]: [
+        {
+          body: applicationOf({
+            stage: "REREGISTRATION",
+            schoolMessage: "Daftar ulang dibuka 16 Desember.\nBawa akta asli.",
+            events: [{ command: "PUBLISH_ACCEPTED", at: at(4), actor: "SYSTEM", reason: null }],
+          }),
+        },
+      ],
+    });
+    open(`/status/${APPLICATION_ID}`);
+    expect(await screen.findByRole("heading", { name: "Diterima" })).toBeVisible();
+    const next = screen.getByText(/Langkah berikutnya daftar ulang/);
+    expect(next).toBeVisible();
+    expect(next).not.toHaveTextContent(/bayar|unggah|setujui/i);
+    expect(
+      screen.getByRole("heading", { name: "Pesan dari SMP Islam Terpadu Madina" }),
+    ).toBeVisible();
+    expect(screen.getByText(/Bawa akta asli/)).toBeVisible();
+    expect(screen.getByText(/Hasil diumumkan: diterima/)).toBeVisible();
+  });
+
+  it("tells a child who was not accepted plainly, and who to ask when the school wrote nothing", async () => {
+    stubApi({
+      ...READY,
+      [GET]: [{ body: applicationOf({ stage: "NOT_ACCEPTED", schoolMessage: null }) }],
+    });
+    open(`/status/${APPLICATION_ID}`);
+    expect(await screen.findByRole("heading", { name: "Tidak diterima" })).toBeVisible();
+    expect(
+      screen.getByText(/Aisyah Putri tidak diterima di SMP Islam Terpadu Madina/),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "Kalau ada yang ingin kamu tanyakan, hubungi panitia PPDB SMP Islam Terpadu Madina.",
+      ),
+    ).toBeVisible();
+  });
 });
