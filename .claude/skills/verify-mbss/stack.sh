@@ -177,11 +177,14 @@ bucket_closed() {
 bucket_made() {
   (cd "$REPO/apps/api" && env "${API_ENV[@]}" node scripts/ensure-bucket.ts --check)
 }
+# SeaweedFS's defaults reserve 30 GB volumes, which once filled this disk.
+# 64 MB volumes, as many as fit, and it stops writing before the disk is full.
 start_bucket() {
   docker run --rm -d --name "$BUCKET_CONTAINER" \
     -e AWS_ACCESS_KEY_ID="$BUCKET_KEY" -e AWS_SECRET_ACCESS_KEY="$BUCKET_SECRET" \
     -p "127.0.0.1:$BUCKET_PORT:8333" "$BUCKET_IMAGE" \
-    server -s3 -dir=/data -ip=0.0.0.0 >/dev/null
+    server -s3 -dir=/data -ip=0.0.0.0 \
+    -master.volumeSizeLimitMB=64 -volume.max=0 -volume.minFreeSpace=256MiB >/dev/null
   wait_for 90 bucket bucket_ready || die "bucket not ready; see docker logs $BUCKET_CONTAINER"
   (cd "$REPO/apps/api" && env "${API_ENV[@]}" node scripts/ensure-bucket.ts) \
     >>"$LOGS/bucket.log" 2>&1 || die "bucket setup failed; see $LOGS/bucket.log"
