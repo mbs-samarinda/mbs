@@ -140,7 +140,7 @@ export const STAGE_COPY: Record<FamilyStage, StageCopy> = {
     title: "Tidak diterima",
     at: null,
     next: ({ childName, schoolKey }) =>
-      `Mohon maaf, ${childName} tidak diterima di ${schoolName(schoolKey)}. Keputusan ini diambil panitia setelah seleksi berkas dan wawancara.`,
+      `Mohon maaf, ${childName} tidak diterima di ${schoolName(schoolKey)}. Keputusan ini diambil panitia setelah seleksi berkas dan wawancara. Kalau ada yang ingin kamu tanyakan, hubungi panitia PPDB ${schoolName(schoolKey)}.`,
   },
   WITHDRAWN: {
     turn: "NOBODY",

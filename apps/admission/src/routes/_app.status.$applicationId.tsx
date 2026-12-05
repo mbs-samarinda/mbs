@@ -153,6 +153,7 @@ function Status() {
         <SchoolMessage
           text={application.schoolMessage}
           school={schoolName(application.schoolKey)}
+          stage={application.stage}
         />
       )}
       {application.interviewMode && WAITING_FOR_INTERVIEW.has(application.stage) && (
@@ -426,8 +427,18 @@ function Welcome({ application }: { application: FamilyApplication }) {
 }
 
 /** The school's own words. Left empty by the school, the family is still told who to ask. */
-function SchoolMessage({ text, school }: { text: string | null; school: string }) {
+function SchoolMessage({
+  text,
+  school,
+  stage,
+}: {
+  text: string | null;
+  school: string;
+  stage: FamilyApplication["stage"];
+}) {
   if (!text) {
+    // The not-accepted copy already names who to ask.
+    if (stage === "NOT_ACCEPTED") return null;
     return (
       <p className="text-pretty text-muted-foreground">
         Kalau ada yang ingin kamu tanyakan, hubungi panitia PPDB {school}.
