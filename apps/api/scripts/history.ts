@@ -26,7 +26,15 @@ try {
   const found = await findApplications(db, typed);
   const matches = values.cycle ? found.filter((match) => match.cycleId === values.cycle) : found;
   // The input is not echoed: a NIK typed in the wrong place would land in a terminal log.
-  if (matches.length === 0) fail("No application has that registration number.");
+  if (found.length === 0) fail("No application has that registration number.");
+  if (matches.length === 0) {
+    fail(
+      [
+        `${found[0]!.registrationNumber} is not in that cycle. It is in:`,
+        ...found.map((match) => `  --cycle ${match.cycleId}   ${match.cycleName}`),
+      ].join("\n"),
+    );
+  }
   if (matches.length > 1) {
     fail(
       [

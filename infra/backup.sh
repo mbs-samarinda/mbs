@@ -43,7 +43,7 @@ use_aws
 
 STAMP=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 readonly STAMP
-readonly SET=("mbs_core-$STAMP.dump.age" "mbs_cms-$STAMP.dump.age" "manifest-$STAMP.tsv.age")
+SET=("mbs_core-$STAMP.dump.age" "mbs_cms-$STAMP.dump.age" "manifest-$STAMP.tsv.age")
 # How many files copy at once. Each copy is two aws processes and an age, on a
 # 2 vCPU box that is also serving.
 readonly PARALLEL=${BACKUP_PARALLEL:-4}
@@ -91,10 +91,12 @@ dump() {
   local object="s3://$BACKUP_BUCKET/$db-$STAMP.dump.age"
   echo "== $db -> $object"
   coproc SNAPSHOT { "${COMPOSE[@]}" exec -T postgres psql -U mbs -d "$db" -qAtX -v ON_ERROR_STOP=1; }
-  echo "begin isolation level repeatable read read only; select pg_export_snapshot();" >&"${SNAPSHOT[1]}"
-  read -r -t 60 snapshot <&"${SNAPSHOT[0]}"
-  { cat "$ROOT/postgres/count-rows.sql"; echo "select 'end';"; } >&"${SNAPSHOT[1]}"
-  while read -r -t 60 line <&"${SNAPSHOT[0]}" && [[ $line != end ]]; do
+  # Copied, because bash unsets SNAPSHOT the moment the session exits.
+  local pid=$SNAPSHOT_PID to=${SNAPSHOT[1]} from=${SNAPSHOT[0]}
+  echo "begin isolation level repeatable read read only; select pg_export_snapshot();" >&"$to"
+  read -r -t 60 snapshot <&"$from"
+  { cat "$ROOT/postgres/count-rows.sql"; echo "select 'end';"; } >&"$to"
+  while read -r -t 60 line <&"$from" && [[ $line != end ]]; do
     manifest+=$'\n'$line
   done
   [[ $line == end ]] || {
@@ -108,22 +110,27 @@ dump() {
     | age -r "$BACKUP_AGE_RECIPIENT" \
     | to_backup s3 cp --only-show-errors - "$object"
 
-  printf 'commit;\n\\q\n' >&"${SNAPSHOT[1]}"
-  wait "$SNAPSHOT_PID"
+  # pg_dump took the snapshot when it started, so the session ending early
+  # since then cannot have changed the dump.
+  printf 'commit;\n\\q\n' 2>/dev/null 1>&"$to" || true
+  wait "$pid" || true
   echo "   ok"
 }
 
+# Through a .part name, renamed only once whole. A download cut short still
+# encrypts and uploads cleanly, and under its final name it would count as
+# copied and never be sent again.
 copy_file() {
   set -euo pipefail
   local key=$1
   local target="s3://$BACKUP_BUCKET/files/$key.age"
   if from_ppdb s3 cp --only-show-errors "s3://$S3_BUCKET/$key" - \
     | age -r "$BACKUP_AGE_RECIPIENT" \
-    | to_backup s3 cp --only-show-errors - "$target"; then
+    | to_backup s3 cp --only-show-errors - "$target.part" &&
+    to_backup s3 mv --only-show-errors "$target.part" "$target"; then
     return 0
   fi
-  echo "   FAILED $key — removing its partial copy" >&2
-  to_backup s3 rm "$target" >/dev/null 2>&1 || true
+  echo "   FAILED $key" >&2
   return 1
 }
 
@@ -166,6 +173,9 @@ echo "== manifest -> s3://$BACKUP_BUCKET/manifest-$STAMP.tsv.age"
 printf '%s\n' "$manifest" \
   | age -r "$BACKUP_AGE_RECIPIENT" \
   | to_backup s3 cp --only-show-errors - "s3://$BACKUP_BUCKET/manifest-$STAMP.tsv.age"
+# The night is whole from here. A prune that fails still alerts, and deletes
+# none of it.
+SET=()
 
 # Retention. Without it the bucket grows forever, and the bill with it.
 readonly KEEP_DAYS=${BACKUP_KEEP_DAYS:-30}

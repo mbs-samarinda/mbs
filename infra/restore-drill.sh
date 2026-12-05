@@ -5,8 +5,9 @@
 #
 #   ./restore-drill.sh <path-to-age-identity> [stamp]
 #
-# Needs docker, age and the aws CLI, and the backup bucket's address and key
-# from $MBS_ROOT/.env (default /opt/mbs/.env). It touches nothing running: both
+# Needs bash, docker, age and the aws CLI. It reads the backup bucket's address
+# and key from $MBS_ROOT/.env (default /opt/mbs/.env): a .env holding only
+# BACKUP_BUCKET, AWS_ENDPOINT, AWS_ACCESS_KEY_ID and AWS_ACCESS_SECRET is enough. It touches nothing running: both
 # containers are `docker run --rm` and go when it exits, with its scratch folder,
 # which holds decrypted files while it runs. So it can run on any machine, and
 # a laptop is better than the 4 GB box.
@@ -95,7 +96,7 @@ names=$(from_backup s3 ls "s3://$BACKUP_BUCKET/" | awk '{print $4}')
 if [[ -n $WANT ]]; then
   stamp=$WANT
 else
-  stamp=$(grep -oP '^manifest-\K.*(?=\.tsv\.age$)' <<<"$names" | sort | tail -1 || true)
+  stamp=$(sed -nE 's/^manifest-(.*)\.tsv\.age$/\1/p' <<<"$names" | sort | tail -1)
 fi
 for name in "manifest-$stamp.tsv.age" "mbs_core-$stamp.dump.age" "mbs_cms-$stamp.dump.age"; do
   grep -qxF "$name" <<<"$names" || {
@@ -156,15 +157,16 @@ echo "   owned by $owner, a correction runs, a plain update is refused"
 problems=()
 
 echo "== comparing row counts"
-expected_counts=$(grep -P '^table\t' <<<"$manifest" | sort || true)
+expected_counts=$(awk -F'\t' '$1 == "table"' <<<"$manifest" | sort)
 restored_counts=$(for db in mbs_core mbs_cms; do sql -d "$db" <"$HERE/postgres/count-rows.sql"; done | sort)
 while IFS=$'\t' read -r _ db table count; do
-  problems+=("$db $table: backup counted $count rows, restore has $(grep -P "^table\t$db\t\Q$table\E\t" <<<"$restored_counts" | cut -f4 || echo none)")
+  restored=$(awk -F'\t' -v db="$db" -v t="$table" '$2 == db && $3 == t { print $4 }' <<<"$restored_counts")
+  problems+=("$db $table: backup counted $count rows, restore has ${restored:-no table}")
 done < <(comm -23 <(printf '%s\n' "$expected_counts") <(printf '%s\n' "$restored_counts") | grep .)
 echo "   $(grep -c . <<<"$expected_counts" || true) tables"
 
 echo "== restoring files"
-expected_objects=$(grep -P '^object\t' <<<"$manifest" | cut -f2- | sort || true)
+expected_objects=$(awk -F'\t' '$1 == "object"' <<<"$manifest" | cut -f2- | sort)
 from_backup s3 sync --only-show-errors "s3://$BACKUP_BUCKET/files/" "$work/sealed/"
 mkdir -p "$work/open"
 while IFS=$'\t' read -r key _; do
