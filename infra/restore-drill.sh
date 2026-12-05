@@ -170,6 +170,7 @@ while IFS=$'\t' read -r _ db table count; do
   restored=$(awk -F'\t' -v db="$db" -v t="$table" '$2 == db && $3 == t { print $4 }' <<<"$restored_counts")
   problems+=("$db $table: backup counted $count rows, restore has ${restored:-no table}")
 done < <(comm -23 <(printf '%s\n' "$expected_counts") <(printf '%s\n' "$restored_counts") | grep .)
+awk -F'\t' 'NF { printf "   %-8s %-42s %s rows\n", $2, $3, $4 }' <<<"$expected_counts"
 echo "   $(grep -c . <<<"$expected_counts" || true) tables"
 
 echo "== restoring files"
@@ -197,7 +198,9 @@ restored_objects=$(to_store s3api list-objects-v2 --bucket mbss-ppdb \
 while IFS=$'\t' read -r key size; do
   problems+=("missing or the wrong size in the restored store: $key ($size bytes)")
 done < <(comm -23 <(printf '%s\n' "$expected_objects") <(printf '%s\n' "$restored_objects") | grep .)
-echo "   $(grep -c . <<<"$restored_objects" || true) of $(grep -c . <<<"$expected_objects" || true) objects"
+echo "   $(grep -c . <<<"$restored_objects" || true) of $(grep -c . <<<"$expected_objects" || true) objects," \
+  "$(awk -F'\t' '{ n += $2 } END { print n + 0 }' <<<"$restored_objects") of" \
+  "$(awk -F'\t' '{ n += $2 } END { print n + 0 }' <<<"$expected_objects") bytes"
 
 echo "== checking every files row has its object"
 file_rows=$(sql -d mbs_core -c "select object_key || E'\t' || byte_size from files" | sort)
