@@ -175,7 +175,7 @@ echo "   $(grep -c . <<<"$expected_counts" || true) tables"
 echo "== restoring files"
 expected_objects=$(awk -F'\t' '$1 == "object"' <<<"$manifest" | cut -f2- | sort)
 failed_keys=$(awk -F'\t' '$1 == "failed"' <<<"$manifest" | cut -f2-)
-from_backup s3 sync --only-show-errors --exclude '*.part' "s3://$BACKUP_BUCKET/files/" "$work/sealed/"
+from_backup s3 sync --only-show-errors "s3://$BACKUP_BUCKET/files/" "$work/sealed/"
 mkdir -p "$work/open"
 while IFS=$'\t' read -r key _; do
   [[ -n $key ]] || continue

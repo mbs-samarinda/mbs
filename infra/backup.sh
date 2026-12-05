@@ -63,9 +63,6 @@ ionice -c 2 -n 7 -p $$ 2>/dev/null || true
 STAMP=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 readonly STAMP
 SET=("mbs_core-$STAMP.dump.age" "mbs_cms-$STAMP.dump.age" "manifest-$STAMP.tsv.age")
-# How many files copy at once. Each copy is three aws processes and an age, on
-# a 2 vCPU box that is also serving. Most nights copy only a handful.
-readonly PARALLEL=${BACKUP_PARALLEL:-2}
 
 to_backup() { aws --endpoint-url "$AWS_ENDPOINT" "$@"; }
 # The API's own key, so the box holds no second credential for the bucket that
@@ -91,7 +88,7 @@ on_exit() {
   # `aws s3 cp -` uploads whatever it was handed, so a pg_dump that dies
   # mid-stream leaves a truncated dump that sorts newest. The whole night goes,
   # so no half of it can pass for a backup. Files already copied stay: each is
-  # whole or was removed by its own copy.
+  # one upload of known length, so it is whole or absent.
   if ((${#SET[@]} > 0)); then
     echo "== FAILED — removing this run's dumps and manifest" >&2
     for name in "${SET[@]}"; do
@@ -138,28 +135,6 @@ dump() {
   echo "   ok"
 }
 
-# Through a .part name, renamed only once whole. A download cut short still
-# encrypts and uploads cleanly, and under its final name it would count as
-# copied and never be sent again. Prints the key when every try failed, and
-# still exits 0, so one bad file never stops the others.
-copy_file() {
-  set -euo pipefail
-  local key=$1 try
-  local target="s3://$BACKUP_BUCKET/files/$key.age"
-  for try in 1 2 3; do
-    if from_ppdb s3 cp --only-show-errors "s3://$S3_BUCKET/$key" - \
-      | age -r "$BACKUP_AGE_RECIPIENT" \
-      | to_backup s3 cp --only-show-errors - "$target.part" &&
-      to_backup s3 mv --only-show-errors "$target.part" "$target"; then
-      return 0
-    fi
-    ((try == 3)) || sleep $((try * 10))
-  done
-  echo "   FAILED $key" >&2
-  to_backup s3 rm --only-show-errors "$target.part" >/dev/null 2>&1 || true
-  printf '%s\n' "$key"
-}
-
 dump mbs_core
 
 # Listed after mbs_core's snapshot. The API writes a `files` row only once its
@@ -183,20 +158,21 @@ dump mbs_cms
 echo "== copying new files to s3://$BACKUP_BUCKET/files/"
 copied=$(to_backup s3api list-objects-v2 --bucket "$BACKUP_BUCKET" --prefix files/ \
   --query 'Contents[].[Key]' --output text)
-# Left by a copy that died with its run. The lock above means no copy is
-# writing one now.
-grep '^files/.*\.age\.part$' <<<"$copied" | while read -r part; do
-  echo "   rm stale $part"
-  to_backup s3 rm --only-show-errors "s3://$BACKUP_BUCKET/$part"
-done || true
 new=$(awk -F'\t' 'NR == FNR { have[$1] = 1; next }
-  NF == 2 && !(("files/" $1 ".age") in have) { print $1 }' \
+  NF == 2 && !(("files/" $1 ".age") in have)' \
   <(printf '%s\n' "$copied") <(printf '%s\n' "$objects"))
 echo "   $(grep -c . <<<"$new" || true) new"
 failed=
-if [[ -n $new ]]; then
-  export -f copy_file to_backup from_ppdb
-  failed=$(tr '\n' '\0' <<<"$new" | xargs -0 -r -n 1 -P "$PARALLEL" bash -c 'copy_file "$1"' _)
+# One Node process in the API's image copies them all. It already has the PPDB
+# key, and gets the backup key by name, never in argv. nice runs inside, since
+# renice above cannot reach a container. A copier that cannot run at all, such
+# as an older image without it, fails every file rather than the night.
+if [[ -n $new ]] && ! failed=$("${COMPOSE[@]}" run --rm --no-deps -T \
+  -e AWS_ENDPOINT -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_DEFAULT_REGION \
+  -e BACKUP_BUCKET -e BACKUP_AGE_RECIPIENT -e BACKUP_PARALLEL \
+  api nice -n 10 node scripts/backup-files.ts <<<"$new"); then
+  echo "   the copier did not finish; every new file counts as not copied" >&2
+  failed=$(cut -f1 <<<"$new")
 fi
 
 if [[ -n $objects ]]; then
