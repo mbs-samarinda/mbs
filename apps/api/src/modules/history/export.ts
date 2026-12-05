@@ -1,5 +1,5 @@
 import { schema, type Database, type Transaction } from "@mbs/db";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 
 import { parseRegistrationNumber } from "../application/registration-number.ts";
 
@@ -23,6 +23,8 @@ const {
   payments,
   schoolAgreementVersions,
   schools,
+  staffLoginEmails,
+  staffUsers,
 } = schema;
 
 export type ApplicationMatch = {
@@ -50,17 +52,32 @@ export async function findApplications(db: Database, typed: string): Promise<App
 }
 
 /**
+ * The person running an export, as an id: the audit row lands in the exported
+ * file, and audit_logs holds ids, never names or addresses.
+ */
+export async function findStaffId(db: Database, email: string): Promise<string | undefined> {
+  const [row] = await db
+    .select({ id: staffUsers.id })
+    .from(staffLoginEmails)
+    .innerJoin(staffUsers, eq(staffUsers.id, staffLoginEmails.staffId))
+    .where(
+      and(eq(staffLoginEmails.email, email.trim().toLowerCase()), eq(staffUsers.isActive, true)),
+    );
+  return row?.id;
+}
+
+/**
  * One application's whole record, keyed by table, as a family's or a
  * regulator's request needs it. Object keys are kept and no download is
  * signed, so the file opens nothing by itself.
  */
-export async function exportHistory(db: Database, match: ApplicationMatch) {
+export async function exportHistory(db: Database, match: ApplicationMatch, staffId: string) {
   return db.transaction(
     async (tx) => {
       // Inside the snapshot, so the file holds the record of its own export.
       await tx.insert(auditLogs).values({
-        actorType: "DATABASE",
-        actorId: sql`session_user`,
+        actorType: "STAFF",
+        actorId: staffId,
         action: "history.exported",
         entityType: "application",
         entityId: match.id,

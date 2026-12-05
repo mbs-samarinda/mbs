@@ -2,9 +2,10 @@ import { parseArgs } from "node:util";
 
 import { createDatabase } from "@mbs/db";
 
-import { exportHistory, findApplications } from "../src/modules/history/export.ts";
+import { exportHistory, findApplications, findStaffId } from "../src/modules/history/export.ts";
 
-const USAGE = "usage: history export <registration-number> [--cycle <cycle-id>] > history.json";
+const USAGE =
+  "usage: history export <registration-number> --by <your staff email> [--cycle <cycle-id>] > history.json";
 
 function fail(message: string): never {
   console.error(message);
@@ -13,16 +14,18 @@ function fail(message: string): never {
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { cycle: { type: "string" } },
+  options: { cycle: { type: "string" }, by: { type: "string" } },
 });
 const [command, typed] = positionals;
-if (command !== "export" || !typed || positionals.length !== 2) fail(USAGE);
+if (command !== "export" || !typed || positionals.length !== 2 || !values.by) fail(USAGE);
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) fail("DATABASE_URL is not set.");
 const db = createDatabase(databaseUrl);
 
 try {
+  const staffId = await findStaffId(db, values.by);
+  if (!staffId) fail("No active staff account signs in with that email.");
   const found = await findApplications(db, typed);
   const matches = values.cycle ? found.filter((match) => match.cycleId === values.cycle) : found;
   // The input is not echoed: a NIK typed in the wrong place would land in a terminal log.
@@ -43,7 +46,7 @@ try {
       ].join("\n"),
     );
   }
-  const history = await exportHistory(db, matches[0]!);
+  const history = await exportHistory(db, matches[0]!, staffId);
   process.stdout.write(`${JSON.stringify(history, null, 2)}\n`);
   const events = history.tables.application_events;
   console.error(

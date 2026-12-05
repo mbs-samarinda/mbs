@@ -6,7 +6,7 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { resetTables } from "../../test/reset.ts";
-import { exportHistory, findApplications } from "./export.ts";
+import { exportHistory, findApplications, findStaffId } from "./export.ts";
 
 const db: Database = createDatabase(
   process.env.DATABASE_URL ?? "postgres://mbs:mbs_local_dev@localhost:5432/mbs_core",
@@ -38,6 +38,7 @@ beforeEach(async () => {
     schema.applicationAccess,
     schema.applications,
     schema.admissionCycles,
+    schema.staffLoginEmails,
     schema.staffUsers,
     schema.user,
   ]);
@@ -278,7 +279,7 @@ describe("history export", () => {
     const other = await seedApplication(cycleId, "smp", 2);
 
     const [match] = await findApplications(db, "SMP-0001");
-    const history = await exportHistory(db, match!);
+    const history = await exportHistory(db, match!, STAFF_ID);
 
     const expected = await rowIdsOf(mine.applicationId);
     expect(expected.size).toBe(17);
@@ -308,7 +309,7 @@ describe("history export", () => {
     const cycleId = await cycle("2027/2028", 1);
     await seedApplication(cycleId, "sma", 1);
     const [match] = await findApplications(db, "SMA-0001");
-    const history = await exportHistory(db, match!);
+    const history = await exportHistory(db, match!, STAFF_ID);
 
     const tables = await db.execute<{ table_name: string }>(sql`
       select table_name from information_schema.columns
@@ -322,11 +323,29 @@ describe("history export", () => {
     const cycleId = await cycle("2027/2028", 1);
     const { applicationId } = await seedApplication(cycleId, "smk", 1);
     const [match] = await findApplications(db, "smk 1");
-    const history = await exportHistory(db, match!);
+    const history = await exportHistory(db, match!, STAFF_ID);
 
     const exported = history.tables.audit_logs.filter((row) => row.action === "history.exported");
     expect(exported).toHaveLength(1);
-    expect(exported[0]).toMatchObject({ actorType: "DATABASE", entityId: applicationId });
+    expect(exported[0]).toMatchObject({
+      actorType: "STAFF",
+      actorId: STAFF_ID,
+      entityId: applicationId,
+    });
+  });
+
+  it("knows the person running it only by an active staff email", async () => {
+    await db
+      .insert(schema.staffLoginEmails)
+      .values({ staffId: STAFF_ID, email: "panitia@mbss.sch.id", kind: "INSTITUTIONAL" });
+
+    expect(await findStaffId(db, " Panitia@MBSS.sch.id ")).toBe(STAFF_ID);
+    expect(await findStaffId(db, "someone@mbss.sch.id")).toBeUndefined();
+    await db
+      .update(schema.staffUsers)
+      .set({ isActive: false })
+      .where(eq(schema.staffUsers.id, STAFF_ID));
+    expect(await findStaffId(db, "panitia@mbss.sch.id")).toBeUndefined();
   });
 
   it("finds a number once per cycle, and nothing for a number that does not exist", async () => {
@@ -345,7 +364,7 @@ describe("history export", () => {
     const cycleId = await cycle("2027/2028", 1);
     await seedApplication(cycleId, "smp", 1);
     const [match] = await findApplications(db, "SMP-0001");
-    const text = JSON.stringify(await exportHistory(db, match!));
+    const text = JSON.stringify(await exportHistory(db, match!, STAFF_ID));
 
     expect(text).not.toMatch(/X-Amz-|Signature=|https?:\/\/[^"]*\?/i);
     expect(text).toContain("payment-proofs/");
