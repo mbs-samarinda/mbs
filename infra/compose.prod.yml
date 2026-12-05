@@ -164,9 +164,8 @@ services:
       retries: 12
       start_period: 20s
     oom_score_adj: 200
-    # Docker's default json-file has no cap, and the API's Pino log is the one
-    # that grows with traffic. 5 x 10 MB keeps days of history on a 58 GB disk
-    # that also holds Postgres.
+    # Docker's default json-file log has no cap, and the API's is the one that
+    # grows with traffic, on the disk Postgres uses.
     logging:
       driver: json-file
       options:

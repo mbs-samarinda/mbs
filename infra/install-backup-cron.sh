@@ -48,8 +48,8 @@ grep -q BACKUP_AGE_RECIPIENT /opt/mbs/.env 2>/dev/null || {
 # 03:17, not 03:00. Nothing else on the box competes, but a job on the hour is
 # the one most likely to collide with somebody's future cron.
 cat > "$CRON_FILE" <<EOF
-# Nightly backup of both databases and the PPDB files, encrypted off-box. Installed by
-# infra/install-backup-cron.sh; edit that rather than this file.
+# Nightly backup of both databases and the PPDB files, encrypted off-box.
+# Installed by infra/install-backup-cron.sh; edit that rather than this file.
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 17 3 * * * root /opt/mbs/backup.sh >> $LOG 2>&1

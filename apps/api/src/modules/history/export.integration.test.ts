@@ -234,7 +234,6 @@ async function seedApplication(cycleId: string, school: string, seq: number) {
   return { applicationId, tag, noteId: note!.id };
 }
 
-/** Every row in the database that belongs to one application, by table. */
 async function rowIdsOf(applicationId: string) {
   const rows = await db.execute<{ table: string; id: string }>(sql`
     select 'applications' as table, id::text from applications where id = ${applicationId}

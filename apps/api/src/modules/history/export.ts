@@ -32,7 +32,7 @@ export type ApplicationMatch = {
   cycleName: string;
 };
 
-/** Every application with this number. One per cycle at most, since numbers restart each cycle. */
+/** Numbers restart each cycle, so one number can match an application in each. */
 export async function findApplications(db: Database, typed: string): Promise<ApplicationMatch[]> {
   const registrationNumber = parseRegistrationNumber(typed);
   if (!registrationNumber) return [];
@@ -152,7 +152,6 @@ async function readTables(tx: Transaction, applicationId: string) {
       .where(and(eq(auditLogs.entityType, "application"), eq(auditLogs.entityId, applicationId)))
       .orderBy(asc(auditLogs.createdAt), asc(auditLogs.id)),
   ]);
-  if (applicationRows.length === 0) throw new Error(`Application ${applicationId} is gone.`);
 
   const fileIds = [...paymentRows, ...documentRows].map((row) => row.fileId);
   const [fileRows, paymentReviewRows, documentReviewRows, outcomes, attempts, agreements] =
