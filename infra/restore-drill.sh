@@ -5,12 +5,13 @@
 #
 #   ./restore-drill.sh <path-to-age-identity> [stamp]
 #
-# Needs bash, docker, age and the aws CLI. It reads the backup bucket's address
-# and key from $MBS_ROOT/.env (default /opt/mbs/.env): a .env holding only
-# BACKUP_BUCKET, AWS_ENDPOINT, AWS_ACCESS_KEY_ID and AWS_ACCESS_SECRET is enough. It touches nothing running: both
-# containers are `docker run --rm` and go when it exits, with its scratch folder,
-# which holds decrypted files while it runs. So it can run on any machine, and
-# a laptop is better than the 4 GB box.
+# Needs bash, docker, age and the aws CLI, and this script's own folder of the
+# repo. It reads the backup bucket's address and key from $MBS_ROOT/.env
+# (default /opt/mbs/.env): a folder holding only a .env with BACKUP_BUCKET,
+# AWS_ENDPOINT, AWS_ACCESS_KEY_ID and AWS_ACCESS_SECRET is enough. It touches
+# nothing running: both containers are `docker run --rm` and go when it exits,
+# with its scratch folder, which holds decrypted files while it runs. So it can
+# run on any machine, and a laptop is better than the 4 GB box.
 #
 # READ THIS BEFORE COPYING THE KEY ANYWHERE.
 #
@@ -33,7 +34,7 @@ readonly HERE
 readonly STARTED=$SECONDS
 
 # shellcheck source=lib.sh
-source "${MBS_ROOT:-/opt/mbs}/lib.sh"
+source "$HERE/lib.sh"
 
 identity_path=$(readlink -f "$IDENTITY")
 case $identity_path in
@@ -121,7 +122,10 @@ docker run --rm -d --name "$STORE" -p 127.0.0.1::8333 \
 # answers there before it restarts as the real one.
 wait_until postgres docker exec "$PG" pg_isready -h 127.0.0.1 -U mbs
 store_port=$(docker port "$STORE" 8333/tcp | head -1 | sed 's/.*://')
-wait_until "S3 store" to_store s3 mb s3://mbss-ppdb
+# Checked before made, so a try that made it but timed out is not retried into
+# BucketAlreadyOwnedByYou until the deadline.
+make_bucket() { to_store s3api head-bucket --bucket mbss-ppdb || to_store s3 mb s3://mbss-ppdb; }
+wait_until "S3 store" make_bucket
 # SeaweedFS makes buckets before it can store anything in them.
 store_writable() {
   to_store s3 cp - s3://mbss-ppdb/.ready </dev/null && to_store s3 rm s3://mbss-ppdb/.ready
@@ -158,6 +162,9 @@ problems=()
 
 echo "== comparing row counts"
 expected_counts=$(awk -F'\t' '$1 == "table"' <<<"$manifest" | sort)
+# Every dump has tables, so a manifest without counts would pass by comparing
+# nothing.
+[[ -n $expected_counts ]] || problems+=("the manifest has no row counts")
 restored_counts=$(for db in mbs_core mbs_cms; do sql -d "$db" <"$HERE/postgres/count-rows.sql"; done | sort)
 while IFS=$'\t' read -r _ db table count; do
   restored=$(awk -F'\t' -v db="$db" -v t="$table" '$2 == db && $3 == t { print $4 }' <<<"$restored_counts")
@@ -167,13 +174,16 @@ echo "   $(grep -c . <<<"$expected_counts" || true) tables"
 
 echo "== restoring files"
 expected_objects=$(awk -F'\t' '$1 == "object"' <<<"$manifest" | cut -f2- | sort)
-from_backup s3 sync --only-show-errors "s3://$BACKUP_BUCKET/files/" "$work/sealed/"
+failed_keys=$(awk -F'\t' '$1 == "failed"' <<<"$manifest" | cut -f2-)
+from_backup s3 sync --only-show-errors --exclude '*.part' "s3://$BACKUP_BUCKET/files/" "$work/sealed/"
 mkdir -p "$work/open"
 while IFS=$'\t' read -r key _; do
   [[ -n $key ]] || continue
   # Keys come from the manifest, and this writes to the disk by them.
   if [[ $key == /* || /$key/ == */../* ]]; then
     problems+=("refusing a key that leaves the scratch folder: $key")
+  elif [[ ! -f $work/sealed/$key.age ]] && grep -qxF -- "$key" <<<"$failed_keys"; then
+    problems+=("backup.sh could not copy this that night, and no later night has: files/$key.age")
   elif [[ ! -f $work/sealed/$key.age ]]; then
     problems+=("not in the backup: files/$key.age")
   else
