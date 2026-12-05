@@ -34,4 +34,8 @@
 **/.env*
 **/Dockerfile
 
-apps/api/scripts
+# Only the scripts production runs. ppdb-sim writes fake families and must never
+# ship in an image.
+apps/api/scripts/*
+!apps/api/scripts/history.ts
+!apps/api/scripts/backup-files.ts
