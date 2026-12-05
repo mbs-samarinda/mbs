@@ -2,7 +2,8 @@
 # Sourcing it reads /opt/mbs/.env into the environment.
 # shellcheck shell=bash disable=SC2034
 
-readonly ROOT=/opt/mbs
+# MBS_ROOT only exists so the scripts can be rehearsed against a local copy.
+readonly ROOT=${MBS_ROOT:-/opt/mbs}
 readonly ENV_FILE=$ROOT/.env
 # The image pins, in their own file rather than passed inline.
 #
@@ -51,5 +52,9 @@ use_aws() {
   # Deliberately not --no-verify-ssl. That would accept any certificate, which
   # on the one channel carrying the database off the box is the wrong trade even
   # though the payload is already encrypted.
-  export AWS_CA_BUNDLE=${AWS_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}
+  #
+  # Only where that file exists, so restore-drill.sh still runs on a Mac.
+  if [[ -z ${AWS_CA_BUNDLE:-} && -f /etc/ssl/certs/ca-certificates.crt ]]; then
+    export AWS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
+  fi
 }

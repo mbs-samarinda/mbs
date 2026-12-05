@@ -124,13 +124,11 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
-      # POSTGRES_PASSWORD goes into a URL here, and compose does no
-      # percent-encoding. A `/`, `@`, `#` or `?` in it ends the authority
-      # component early and the API either fails its `z.url()` check at boot or
-      # dials a host nobody meant — so generate it from hex or base64url only.
-      # `openssl rand -base64` is the wrong tool; `openssl rand -hex 32` is the
-      # right one. Enforced where the secrets are made, in slice 7.
-      DATABASE_URL: postgres://mbs:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/mbs_core
+      # mbs_api owns nothing, so a bug or a stolen API cannot switch the
+      # history guard off; migrations run as mbs in deploy.sh. The password
+      # goes into a URL, and compose does no percent-encoding, so deploy.sh
+      # accepts hex only (`openssl rand -hex 32`).
+      DATABASE_URL: postgres://mbs_api:${API_DB_PASSWORD:?set API_DB_PASSWORD}@postgres:5432/mbs_core
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET}
       # Built from PROFILE_APEX, like the Caddyfile's two hosts and the profile's
       # links. The API picks the sign-in by exact host, so a value of its own
@@ -164,6 +162,13 @@ services:
       retries: 12
       start_period: 20s
     oom_score_adj: 200
+    # Docker's default json-file log has no cap, and the API's is the one that
+    # grows with traffic, on the disk Postgres uses.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
 
   profile:
     image: ${PROFILE_IMAGE:?set PROFILE_IMAGE}

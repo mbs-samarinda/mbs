@@ -187,3 +187,16 @@ real domain functions, and the same `--seed` writes nothing the second time:
 pnpm ppdb-sim --count 20 --to ENROLLED --seed demo --timings
 pnpm ppdb-sim apply SMP-0001 APPROVE_PAYMENT   # one command on one application
 ```
+
+To answer a family's or a regulator's request, export one application's whole
+history as JSON. `--by` takes your own staff sign-in email, and the
+`history.exported` audit row records you by your staff id. For production, run
+it in the API container over SSH, so the file lands on your machine and never
+on the server:
+
+```bash
+pnpm --filter @mbs/api history export SMP-0001 --by you@mbss.sch.id > SMP-0001.json
+ssh admin-mbss@<vps> docker exec mbs-prod-api-1 node scripts/history.ts export SMP-0001 --by you@mbss.sch.id > SMP-0001.json
+```
+
+The file holds a child's personal data. Send it, then delete it.

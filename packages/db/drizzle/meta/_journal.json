@@ -134,6 +134,13 @@
       "when": 1796402812702,
       "tag": "0018_p11_reregistration",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796460004228,
+      "tag": "0019_api_role",
+      "breakpoints": true
     }
   ]
 }

@@ -54,6 +54,7 @@ b64() { openssl rand -base64 "$1" | tr -d '\n'; }
 cat <<VALUES
 POSTGRES_PASSWORD=$(hex 32)
 CMS_DB_PASSWORD=$(hex 32)
+API_DB_PASSWORD=$(hex 32)
 REVALIDATE_SECRET=$(hex 24)
 CMS_READ_TOKEN=$(hex 32)
 PREVIEW_SECRET=$(hex 32)
