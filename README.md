@@ -187,3 +187,12 @@ real domain functions, and the same `--seed` writes nothing the second time:
 pnpm ppdb-sim --count 20 --to ENROLLED --seed demo --timings
 pnpm ppdb-sim apply SMP-0001 APPROVE_PAYMENT   # one command on one application
 ```
+
+To answer a family's or a regulator's request, export one application's whole
+history as JSON. It writes a `history.exported` audit row. On the server, run
+it inside the API container:
+
+```bash
+pnpm --filter @mbs/api history export SMP-0001 > SMP-0001.json
+docker exec mbs-prod-api-1 node scripts/history.ts export SMP-0001 > SMP-0001.json
+```
