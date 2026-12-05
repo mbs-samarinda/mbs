@@ -119,6 +119,12 @@ on_exit() {
         echo "  $ROOT/deploy.sh ${tags% * *} - -"
       fi
       echo "The workflow logs the box out of ghcr.io after every run, so if a pull is denied, docker login ghcr.io first."
+      echo "If the API cannot read or write as mbs_api, older tags do not help: they connect as mbs_api too."
+      echo "Revert the mbs_api merge and release. Until then, in $ROOT/compose.prod.yml, set the API's DATABASE_URL to"
+      # Single quotes: this lands in the CI log, and the password must not.
+      # shellcheck disable=SC2016
+      echo '  postgres://mbs:${POSTGRES_PASSWORD:?}@postgres:5432/mbs_core'
+      echo "and run deploy.sh again with the same tags. The next release puts mbs_api back."
       echo "Not past a commit that added a CMS component; that destroys its content. Roll forward instead."
     } >&2
   else
@@ -146,12 +152,19 @@ log "Checking $ENV_FILE"
 # PROFILE_APEX is not an error — it is a 404 on every host, which reads as a
 # failed smoke check rather than as a misconfigured box. So they are asserted
 # here, once, before anything starts.
-for required in PROFILE_APEX CMS_URL MEDIA_BASE_URL REVALIDATE_SECRET CMS_READ_TOKEN PREVIEW_SECRET POSTGRES_PASSWORD CMS_DB_PASSWORD CMS_HOST CADDY_EMAIL SMTP_URL MAIL_FROM S3_ENDPOINT S3_BUCKET S3_ACCESS_KEY S3_SECRET_KEY; do
+for required in PROFILE_APEX CMS_URL MEDIA_BASE_URL REVALIDATE_SECRET CMS_READ_TOKEN PREVIEW_SECRET POSTGRES_PASSWORD CMS_DB_PASSWORD API_DB_PASSWORD CMS_HOST CADDY_EMAIL SMTP_URL MAIL_FROM S3_ENDPOINT S3_BUCKET S3_ACCESS_KEY S3_SECRET_KEY; do
   if [[ -z ${!required:-} ]]; then
     echo "$ENV_FILE is missing $required" >&2
     exit 1
   fi
 done
+
+# It goes into the API's DATABASE_URL and into an SQL string below, so hex
+# keeps it out of both quoting problems.
+if [[ ! $API_DB_PASSWORD =~ ^[0-9a-f]{32,}$ ]]; then
+  echo "API_DB_PASSWORD must be hex, at least 32 characters: openssl rand -hex 32" >&2
+  exit 1
+fi
 
 # Both apps put S3_ENDPOINT in their Content-Security-Policy. A CSP source with
 # a path matches that path and nothing under it, so an endpoint carrying one
@@ -323,6 +336,13 @@ docker run --rm --network "$NETWORK" \
   -w /app/packages/db \
   -e "DATABASE_URL=postgres://mbs:$POSTGRES_PASSWORD@postgres:5432/mbs_core" \
   "$REGISTRY/mbs-api:$API_TAG" node_modules/.bin/drizzle-kit migrate
+
+log "Letting the API sign in as mbs_api"
+# The migration made the role without a password, since migrations live in
+# Git. Set on every deploy, so .env is the one place it is kept. The two SETs
+# keep the statement, password and all, out of Postgres's log.
+printf "SET log_statement = 'none';\nSET log_min_error_statement = panic;\nALTER ROLE mbs_api WITH LOGIN PASSWORD '%s';\n" "$API_DB_PASSWORD" \
+  | "${COMPOSE[@]}" exec -T postgres psql -U mbs -d mbs_core -v ON_ERROR_STOP=1 -q
 
 log "Starting cms, api and the two PPDB apps"
 # Postgres is already up from the backup step above.

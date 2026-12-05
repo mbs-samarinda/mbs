@@ -186,6 +186,23 @@ jobs:
           CADDY_EMAIL: ci@example.com
         run: infra/validate-caddyfile.sh infra
 
+      - name: Check the box has API_DB_PASSWORD
+        # Before the copy: the new compose.prod.yml needs it for every compose
+        # command, so once copied without it, deploy.sh stops and the nightly
+        # backup fails every night. Read the way deploy.sh reads .env, and the
+        # value is never printed.
+        run: |
+          set -euo pipefail
+          ssh -o BatchMode=yes "$VPS_USER@${{ secrets.VPS_HOST }}" bash -s <<'CHECK' || {
+          set -euo pipefail
+          set -a
+          source /opt/mbs/.env
+          [[ ${API_DB_PASSWORD:-} =~ ^[0-9a-f]{32,}$ ]]
+          CHECK
+            echo "::error::/opt/mbs/.env needs API_DB_PASSWORD, hex, at least 32 characters (openssl rand -hex 32). Nothing was sent or deployed."
+            exit 1
+          }
+
       - name: Send the files the box runs from
         # compose.prod.yml, the Caddyfile, the init script and deploy.sh live in
         # Git, not in any image, so the box needs this commit's copies before it
