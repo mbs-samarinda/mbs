@@ -2,7 +2,8 @@
 # Sourcing it reads /opt/mbs/.env into the environment.
 # shellcheck shell=bash disable=SC2034
 
-readonly ROOT=/opt/mbs
+# MBS_ROOT only exists so the scripts can be rehearsed against a local copy.
+readonly ROOT=${MBS_ROOT:-/opt/mbs}
 readonly ENV_FILE=$ROOT/.env
 # The image pins, in their own file rather than passed inline.
 #
