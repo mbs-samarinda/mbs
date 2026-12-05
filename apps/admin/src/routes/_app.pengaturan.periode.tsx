@@ -4,6 +4,7 @@ import {
   NotReady,
   SaveCycleInput,
   SETUP_GAPS,
+  UnfinishedApplications,
   type AdmissionCycle,
   type ChangeValue,
   type CycleChange,
@@ -54,7 +55,14 @@ import { useId, useState, type FormEvent, type ReactNode } from "react";
 
 import { Field, SchoolMark, schoolShortName } from "../committee-ui.tsx";
 import { DateTime } from "../date-time.tsx";
-import { formatRupiah, formatShortDateTime, formatStamp, fromWita, toWita } from "../format.ts";
+import {
+  formatCount,
+  formatRupiah,
+  formatShortDateTime,
+  formatStamp,
+  fromWita,
+  toWita,
+} from "../format.ts";
 import {
   agreementVersionsQuery,
   api,
@@ -393,6 +401,11 @@ function refusal(error: Error) {
   if (error instanceof ORPCError && error.code === "ANOTHER_CYCLE_OPEN") {
     return "Satu periode lain masih dibuka. Tutup dulu periode itu.";
   }
+  if (error instanceof ORPCError && error.code === "UNFINISHED_APPLICATIONS") {
+    const unfinished = UnfinishedApplications.safeParse(error.data);
+    const children = unfinished.success ? `${formatCount(unfinished.data.count)} anak` : "Anak";
+    return `${children} di periode ini belum selesai. Arsipkan setelah semuanya selesai.`;
+  }
   if (error instanceof ORPCError && error.code === "NOT_READY") {
     return "Ada bagian wajib yang belum lengkap. Muat ulang halaman untuk melihatnya.";
   }
@@ -593,6 +606,7 @@ const FIELDS: Record<CycleField, FieldWords> = {
   reregistrationDocuments: { label: "Dokumen daftar ulang", value: documentList },
   acceptedInstructions: { label: "Pesan diterima" },
   rejectedInstructions: { label: "Pesan tidak diterima" },
+  enrolledInstructions: { label: "Pesan sudah jadi siswa" },
   agreement: {
     label: "Perjanjian",
     value: (value) => (typeof value === "number" ? `Versi ${value}` : "Belum ada"),
@@ -1186,11 +1200,14 @@ function MessagesForm({ setup, onDone }: FormProps) {
   const { cycle } = setup;
   const save = useSave(cycle.id, onDone);
   const [messages, setMessages] = useState(
-    setup.schools.map(({ schoolKey, acceptedInstructions, rejectedInstructions }) => ({
-      schoolKey,
-      acceptedInstructions: acceptedInstructions ?? "",
-      rejectedInstructions: rejectedInstructions ?? "",
-    })),
+    setup.schools.map(
+      ({ schoolKey, acceptedInstructions, rejectedInstructions, enrolledInstructions }) => ({
+        schoolKey,
+        acceptedInstructions: acceptedInstructions ?? "",
+        rejectedInstructions: rejectedInstructions ?? "",
+        enrolledInstructions: enrolledInstructions ?? "",
+      }),
+    ),
   );
   const update = (index: number, change: Partial<(typeof messages)[number]>) =>
     setMessages(messages.map((message, i) => (i === index ? { ...message, ...change } : message)));
@@ -1209,12 +1226,14 @@ function MessagesForm({ setup, onDone }: FormProps) {
             schoolKey: message.schoolKey,
             acceptedInstructions: message.acceptedInstructions.trim() || null,
             rejectedInstructions: message.rejectedInstructions.trim() || null,
+            enrolledInstructions: message.enrolledInstructions.trim() || null,
           })),
         })
       }
     >
       <p className="text-sm text-pretty text-muted-foreground">
-        Keluarga membaca pesan ini bersama hasil seleksi.
+        Keluarga membaca pesan ini bersama hasil seleksi, dan pesan terakhir setelah anaknya resmi
+        jadi siswa.
       </p>
       {messages.map((message, index) => (
         <div key={message.schoolKey} className="grid gap-3 border-t border-border pt-4">
@@ -1239,6 +1258,17 @@ function MessagesForm({ setup, onDone }: FormProps) {
               maxLength={2000}
               value={message.rejectedInstructions}
               onChange={(event) => update(index, { rejectedInstructions: event.target.value })}
+            />
+          </Field>
+          <Field
+            label="Untuk yang sudah jadi siswa"
+            error={save.errors[`schools.${index}.enrolledInstructions`]}
+          >
+            <Textarea
+              rows={3}
+              maxLength={2000}
+              value={message.enrolledInstructions}
+              onChange={(event) => update(index, { enrolledInstructions: event.target.value })}
             />
           </Field>
         </div>

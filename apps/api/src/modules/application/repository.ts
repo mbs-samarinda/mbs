@@ -156,16 +156,16 @@ export async function insertApplication(
 
 export async function snapshotDocumentRequirements(
   tx: Transaction,
-  applicationId: string,
-  cycleId: string,
-  schoolId: string,
+  application: { id: string; admissionCycleId: string; schoolId: string },
+  stage: DocumentStage,
 ) {
-  const registration: DocumentStage = "REGISTRATION";
   await tx.execute(sql`
     insert into ${schema.applicationDocumentRequirements} (application_id, stage, document_type, required)
-    select ${applicationId}, stage, document_type, required
+    select ${application.id}, stage, document_type, required
     from ${schema.documentRequirements}
-    where admission_cycle_id = ${cycleId} and school_id = ${schoolId} and stage = ${registration}
+    where admission_cycle_id = ${application.admissionCycleId}
+      and school_id = ${application.schoolId}
+      and stage = ${stage}
   `);
 }
 

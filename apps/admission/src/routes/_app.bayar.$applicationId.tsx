@@ -1,5 +1,6 @@
 import { ORPCError } from "@mbs/api-client/rpc";
 import type { PaymentPage } from "@mbs/api-contract";
+import { formatDateTime } from "@mbs/school-config/format";
 import { Button } from "@mbs/ui/components/button";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
@@ -42,13 +43,19 @@ function Pay() {
     refetchOnMount: "always",
   });
 
+  // A registrasi ulang fee stays readable after it is sent, so the status page
+  // can link here. A registration fee that moved on has nothing left to show.
+  const gone = !payment.canSend && payment.purpose === "REGISTRATION";
   useEffect(() => {
-    if (payment.stage !== "PAYMENT_DUE") {
+    if (gone) {
       void navigate({ to: "/status/$applicationId", params: { applicationId }, replace: true });
     }
-  }, [payment.stage, applicationId, navigate]);
+  }, [gone, applicationId, navigate]);
 
-  const rejected = payment.attempts.find((attempt) => attempt.decision === "REJECTED");
+  const rejected = payment.canSend
+    ? payment.attempts.find((attempt) => attempt.decision === "REJECTED")
+    : undefined;
+  const sent = payment.canSend ? undefined : payment.attempts[0];
   return (
     <>
       <Link
@@ -61,7 +68,7 @@ function Pay() {
       </Link>
       <div className="grid gap-1">
         <h1 tabIndex={-1} className="text-xl font-semibold outline-none">
-          Pembayaran
+          {payment.purpose === "REREGISTRATION" ? "Biaya daftar ulang" : "Pembayaran"}
         </h1>
         <p className="text-sm wrap-anywhere text-muted-foreground">{payment.childName}</p>
         <p className="text-sm text-muted-foreground tabular-nums">
@@ -69,13 +76,27 @@ function Pay() {
           <span className="font-medium text-foreground">{payment.registrationNumber}</span>
         </p>
       </div>
-      {rejected?.reason && <Rejected reason={rejected.reason} />}
-      <Part number="Pertama" title="Transfer">
-        <Account payment={payment} />
-      </Part>
-      <Part number="Kedua" title="Unggah bukti">
-        <Upload applicationId={applicationId} accountId={account.id} />
-      </Part>
+      {sent ? (
+        <Sent payment={payment} amountDue={sent.amountDue} />
+      ) : payment.amountDue === 0 ? (
+        <p className="text-pretty">Tidak ada biaya daftar ulang di sekolah ini.</p>
+      ) : payment.amountDue === null ? (
+        <p className="rounded-xl bg-warning-tint p-[min(1.25rem,6vw)] text-pretty text-warning">
+          Sekolah belum menetapkan biaya daftar ulang. Jangan transfer dulu.
+        </p>
+      ) : payment.canSend ? (
+        <>
+          {rejected?.reason && <Rejected reason={rejected.reason} />}
+          <Part number="Pertama" title="Transfer">
+            <Account payment={payment} amountDue={payment.amountDue} />
+          </Part>
+          <Part number="Kedua" title="Unggah bukti">
+            <Upload applicationId={applicationId} accountId={account.id} />
+          </Part>
+        </>
+      ) : (
+        <Sent payment={payment} amountDue={payment.amountDue} />
+      )}
     </>
   );
 }
@@ -94,7 +115,7 @@ function Reason({ text }: { text: string }) {
   const long = text.length > 180;
   return (
     <div className="grid justify-items-start gap-1">
-      <p className={cn("whitespace-pre-line", long && !open && "line-clamp-4")}>
+      <p className={cn("wrap-anywhere whitespace-pre-line", long && !open && "line-clamp-4")}>
         Catatan panitia: {text}
       </p>
       {long && (
@@ -122,7 +143,53 @@ function Part({ number, title, children }: { number: string; title: string; chil
   );
 }
 
-function Account({ payment }: { payment: PaymentPage }) {
+const DECISION_TEXT = {
+  APPROVED: "Sudah dicek",
+  REJECTED: "Perlu diunggah ulang",
+} as const;
+
+/** What was sent and where each proof stands, once there is nothing left to send. */
+function Sent({ payment, amountDue }: { payment: PaymentPage; amountDue: number }) {
+  return (
+    <section className="grid gap-3">
+      <p className="text-pretty">
+        {formatFee(amountDue)}.{" "}
+        {payment.attempts[0]?.decision === "APPROVED"
+          ? "Pembayaran sudah dikonfirmasi panitia."
+          : payment.attempts.length > 0
+            ? "Panitia sedang memeriksa bukti transfer kamu."
+            : "Belum ada bukti transfer."}
+      </p>
+      <ol className="grid">
+        {payment.attempts.map((attempt) => (
+          <li
+            key={attempt.id}
+            className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-border py-3 last:border-b-0"
+          >
+            <a
+              href={attempt.url}
+              target="_blank"
+              rel="noreferrer"
+              className="min-h-11 content-center font-medium underline underline-offset-4"
+            >
+              Bukti {formatDateTime(attempt.sentAt)}
+            </a>
+            <span className="text-sm text-muted-foreground">
+              {attempt.decision ? DECISION_TEXT[attempt.decision] : "Menunggu dicek"}
+            </span>
+            {attempt.reason && (
+              <p className="basis-full text-sm text-pretty wrap-anywhere whitespace-pre-line">
+                Catatan panitia: {attempt.reason}
+              </p>
+            )}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function Account({ payment, amountDue }: { payment: PaymentPage; amountDue: number }) {
   if (!payment.account) {
     return (
       <p className="rounded-xl bg-warning-tint p-[min(1.25rem,6vw)] text-pretty text-warning">
@@ -133,12 +200,7 @@ function Account({ payment }: { payment: PaymentPage }) {
   const { bankName, accountNumber, accountHolder } = payment.account;
   return (
     <div className="grid rounded-xl border border-border bg-background px-3.5">
-      <CopyRow
-        label="Jumlah"
-        shown={formatFee(payment.amountDue)}
-        copied={String(payment.amountDue)}
-        big
-      />
+      <CopyRow label="Jumlah" shown={formatFee(amountDue)} copied={String(amountDue)} big />
       <CopyRow label="Nomor rekening" shown={accountNumber} copied={digitsOnly(accountNumber)} />
       <div className="grid gap-0.5 border-b border-border/70 py-2.5 last:border-b-0">
         <p className="text-xs text-muted-foreground">Bank</p>

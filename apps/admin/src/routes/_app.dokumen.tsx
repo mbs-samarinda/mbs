@@ -155,7 +155,7 @@ function Queue({
               <span className="text-xs text-muted-foreground tabular-nums">
                 {row.stage === "SCREENING"
                   ? "Siap diseleksi"
-                  : `${formatCount(row.documentCount)} dokumen`}
+                  : `${formatCount(row.documentCount)} dokumen${row.stage === "REREGISTRATION" ? " daftar ulang" : ""}`}
               </span>
             </Link>
           </li>
@@ -406,9 +406,11 @@ function Pane({ applicationId }: { applicationId: string }) {
           />
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-border pt-3">
             <SendResult review={review} marks={marks} register={register} />
-            <div className="sm:ml-auto">
-              <ModeLine mode={review.interviewMode} />
-            </div>
+            {review.stage !== "REREGISTRATION" && (
+              <div className="sm:ml-auto">
+                <ModeLine mode={review.interviewMode} />
+              </div>
+            )}
           </div>
         </>
       )}
@@ -740,7 +742,9 @@ function SendResult({
             ? `Sisa ${formatCount(left)} dokumen belum diputuskan.`
             : fixes.length > 0
               ? `${formatCount(fixes.length)} dokumen dibuka lagi untuk keluarga, sisanya sudah aman.`
-              : "Semuanya sesuai, berkas lanjut ke seleksi."}
+              : review.stage === "REREGISTRATION"
+                ? "Semuanya sesuai, dokumen daftar ulang selesai."
+                : "Semuanya sesuai, berkas lanjut ke seleksi."}
         </span>
       </div>
       {send.isError && <Failed />}
@@ -892,6 +896,7 @@ async function next(
   queryClient.removeQueries({ queryKey: ["documents", "review", applicationId] });
   await queryClient.invalidateQueries({ queryKey: ["documents", "waiting"] });
   await queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+  await queryClient.invalidateQueries({ queryKey: ["reregistration"] });
 }
 
 function isHandled(error: unknown) {

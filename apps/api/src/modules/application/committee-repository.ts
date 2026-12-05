@@ -68,10 +68,31 @@ export const currentCycleId = sql`(
 export const fromPastCycle = ne(applications.admissionCycleId, currentCycleId);
 
 /**
+ * When the current cycle opened: its first status change, which is always to
+ * OPEN, or its registration date when no audit row says so. A cycle can open
+ * before that date, and a child enrolled in between belongs to it.
+ */
+const currentCycleOpenedAt = sql`(
+  select least(
+    c.registration_open_at,
+    (
+      select min(opened.created_at) from ${auditLogs} opened
+      where opened.action = 'cycle.setStatus'
+        and opened.entity_type = 'admission_cycles'
+        and opened.entity_id = c.id::text
+    )
+  )
+  from ${admissionCycles} c
+  where c.id = ${currentCycleId}
+)`;
+
+/**
  * What the committee may read and act on: its own schools, in the current cycle,
  * plus whatever an earlier cycle left unfinished. A child the committee never
  * finished does not disappear the day a new cycle opens. One that did finish
- * stays out of reach while how long that data is kept is undecided (UU PDP).
+ * stays out of reach while how long that data is kept is undecided (UU PDP),
+ * except a child enrolled since the current cycle opened: this cycle's
+ * committee finished it, and the school's enrolled list needs it.
  *
  * Every committee read and every staff write goes through this, the payment
  * queue included, so a row that shows up can always be acted on.
@@ -82,6 +103,10 @@ export function inCommitteeScope(schoolKeys: readonly SchoolKey[]) {
     or(
       eq(applications.admissionCycleId, currentCycleId),
       notInArray(applications.stage, [...END_STAGES]),
+      and(
+        eq(applications.stage, "ENROLLED"),
+        sql`${applications.stageChangedAt} >= ${currentCycleOpenedAt}`,
+      ),
     ),
   );
 }

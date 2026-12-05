@@ -1,11 +1,10 @@
-import type { Decision } from "@mbs/api-contract";
 import { schema, type Database, type Transaction } from "@mbs/db";
 import { isSchoolKey, SIGN_IN_CODE_TEMPLATE, type SchoolKey } from "@mbs/school-config";
 import { and, desc, eq, gt, inArray, sql, type SQL } from "drizzle-orm";
 
 import { findLatestProfileVersion } from "../application/repository.ts";
 import { TRANSITIONS } from "../application/stages.ts";
-import { findSchoolMessage } from "../decision/repository.ts";
+import { findSchoolMessage, type SchoolMessageKind } from "../decision/repository.ts";
 import { interviewCalendar } from "../interview/calendar.ts";
 import { loadForFamily } from "../interview/repository.ts";
 import type { Attachment } from "./email.ts";
@@ -17,9 +16,10 @@ export type OutboxSettings = {
   familyAppUrl: string;
 };
 
-const RESULT_OUTCOME: Partial<Record<EventTemplateKey, Decision>> = {
+const RESULT_OUTCOME: Partial<Record<EventTemplateKey, SchoolMessageKind>> = {
   [TRANSITIONS.PUBLISH_ACCEPTED.notification]: "ACCEPTED",
   [TRANSITIONS.PUBLISH_NOT_ACCEPTED.notification]: "NOT_ACCEPTED",
+  [TRANSITIONS.CONFIRM_ENROLLMENT.notification]: "ENROLLED",
 };
 
 export async function enqueueEventEmails(

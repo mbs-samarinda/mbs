@@ -57,10 +57,10 @@ function Documents() {
   });
 
   useEffect(() => {
-    if (page.stage !== "DOCUMENTS_DUE") {
+    if (!page.canSend) {
       void navigate({ to: "/status/$applicationId", params: { applicationId }, replace: true });
     }
-  }, [page.stage, applicationId, navigate]);
+  }, [page.canSend, applicationId, navigate]);
 
   const toFix = page.documents.filter((document) => document.reopened);
   const fixing = toFix.length > 0;
@@ -81,7 +81,7 @@ function Documents() {
       </Link>
       <div className="grid gap-1">
         <h1 tabIndex={-1} className="text-xl font-semibold outline-none">
-          Dokumen
+          {page.round === "REREGISTRATION" ? "Dokumen daftar ulang" : "Dokumen"}
         </h1>
         {/* Two lines at most: a 200-character name pushed the first document
             off a 320 px screen. */}
@@ -104,7 +104,7 @@ function Documents() {
 
       <Queue page={page} queue={queue} accountId={account.id} />
 
-      {!fixing && (
+      {!fixing && page.round === "REGISTRATION" && (
         <div className="grid gap-3 border-b border-border pb-5">
           <ModePick page={page} accountId={account.id} />
         </div>
@@ -479,7 +479,8 @@ function Send({
     (document) =>
       document.state === "NEEDS_FIX" || (document.required && document.state === "MISSING"),
   );
-  const ready = gaps.length === 0 && page.interviewMode !== null;
+  const ready =
+    gaps.length === 0 && (page.round === "REREGISTRATION" || page.interviewMode !== null);
   const left = queue.filter(
     (document) => document.required && !isDone(document) && document.state !== "NEEDS_FIX",
   ).length;

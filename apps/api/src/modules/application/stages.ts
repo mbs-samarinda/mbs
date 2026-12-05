@@ -4,8 +4,11 @@ import type {
   ApplicationStage,
   CommandPayload,
   FamilyStage,
+  PartState,
+  PartStates,
+  ReregistrationPart,
 } from "@mbs/api-contract";
-import { END_STAGES } from "@mbs/school-config";
+import { APPLICATION_COMMANDS, END_STAGES } from "@mbs/school-config";
 
 type Transition = Effects &
   (
@@ -18,6 +21,10 @@ type Effects = {
   familyVisible: boolean;
   notification: string | null;
   requiresNewest?: Requirement;
+  /** A registrasi ulang step: legal only from these states of its part, and it leaves the part in `to`. */
+  part?: { name: ReregistrationPart; from: readonly PartState[]; to: PartState };
+  /** Legal only once every registrasi ulang part is done. */
+  requiresEveryPart?: true;
 };
 
 type Requirement = {
@@ -144,26 +151,72 @@ export const TRANSITIONS = {
     notification: "result-not-accepted",
     requiresNewest: { command: "DECIDE", payload: { decision: "NOT_ACCEPTED" } },
   },
+  // Registrasi ulang stays one stage. Each part is checked as it arrives, so
+  // its steps keep the stage and move only their own part.
+  UPLOAD_REREGISTRATION_PROOF: {
+    from: ["REREGISTRATION"],
+    to: "SAME",
+    actors: FAMILY,
+    familyVisible: true,
+    notification: "reregistration-payment-received",
+    part: { name: "PAYMENT", from: ["DUE", "RETURNED"], to: "SENT" },
+  },
+  APPROVE_REREGISTRATION_PAYMENT: {
+    from: ["REREGISTRATION"],
+    to: "SAME",
+    actors: STAFF,
+    familyVisible: true,
+    notification: "reregistration-payment-approved",
+    part: { name: "PAYMENT", from: ["SENT"], to: "DONE" },
+  },
+  REJECT_REREGISTRATION_PAYMENT: {
+    from: ["REREGISTRATION"],
+    to: "SAME",
+    actors: STAFF,
+    familyVisible: true,
+    notification: "reregistration-payment-rejected",
+    part: { name: "PAYMENT", from: ["SENT"], to: "RETURNED" },
+  },
   SUBMIT_REREGISTRATION: {
     from: ["REREGISTRATION"],
-    to: "REREGISTRATION_REVIEW",
+    to: "SAME",
     actors: FAMILY,
     familyVisible: true,
     notification: "reregistration-received",
+    part: { name: "DOCUMENTS", from: ["DUE", "RETURNED"], to: "SENT" },
   },
   REQUEST_REREGISTRATION_FIX: {
-    from: ["REREGISTRATION_REVIEW"],
-    to: "REREGISTRATION",
+    from: ["REREGISTRATION"],
+    to: "SAME",
     actors: STAFF,
     familyVisible: true,
     notification: "reregistration-needs-fix",
+    part: { name: "DOCUMENTS", from: ["SENT"], to: "RETURNED" },
+  },
+  VERIFY_REREGISTRATION_DOCUMENTS: {
+    from: ["REREGISTRATION"],
+    to: "SAME",
+    actors: STAFF,
+    familyVisible: true,
+    notification: "reregistration-documents-verified",
+    part: { name: "DOCUMENTS", from: ["SENT"], to: "DONE" },
+  },
+  // Typing the name is the agreement. Nobody checks it after.
+  ACCEPT_AGREEMENT: {
+    from: ["REREGISTRATION"],
+    to: "SAME",
+    actors: FAMILY,
+    familyVisible: true,
+    notification: "agreement-accepted",
+    part: { name: "AGREEMENT", from: ["DUE"], to: "DONE" },
   },
   CONFIRM_ENROLLMENT: {
-    from: ["REREGISTRATION_REVIEW"],
+    from: ["REREGISTRATION"],
     to: "ENROLLED",
     actors: STAFF,
     familyVisible: true,
     notification: "enrolled",
+    requiresEveryPart: true,
   },
   WITHDRAW: {
     from: "ANY_OPEN",
@@ -203,6 +256,10 @@ export const TRANSITIONS = {
  * INTERVIEW_SCHEDULED is taken out by hand. It is the committee's turn only once
  * the interview time has passed, and the Wawancara desk shows those times
  * itself, with any that passed unrecorded on its Hari ini tab.
+ *
+ * REREGISTRATION is taken out too. Whose turn it is depends on its parts, not
+ * the stage, and each check already counts on its own desk: Pembayaran,
+ * Dokumen, and Daftar ulang for enrolling.
  */
 export const COMMITTEE_STAGES: readonly ApplicationStage[] = [
   ...new Set(
@@ -212,7 +269,7 @@ export const COMMITTEE_STAGES: readonly ApplicationStage[] = [
         : [],
     ),
   ),
-].filter((stage) => stage !== "INTERVIEW_SCHEDULED");
+].filter((stage) => stage !== "INTERVIEW_SCHEDULED" && stage !== "REREGISTRATION");
 
 export function needsCommittee(stage: ApplicationStage) {
   return COMMITTEE_STAGES.includes(stage);
@@ -222,7 +279,10 @@ export type NotificationKey = NonNullable<(typeof TRANSITIONS)[ApplicationComman
 
 export type TransitionResult =
   | { ok: true; to: ApplicationStage; familyVisible: boolean; notification: NotificationKey | null }
-  | { ok: false; refusal: "ILLEGAL_STAGE" | "ACTOR_NOT_ALLOWED" | "REQUIREMENT_UNMET" };
+  | {
+      ok: false;
+      refusal: "ILLEGAL_STAGE" | "ACTOR_NOT_ALLOWED" | "REQUIREMENT_UNMET" | "PART_NOT_READY";
+    };
 
 /** A decided application reads as still waiting, so a family learns nothing before publication. */
 export function familyStage(stage: ApplicationStage): FamilyStage {
@@ -238,20 +298,36 @@ export function requiredCommand(command: ApplicationCommand) {
   return row.requiresNewest?.command ?? null;
 }
 
+export function readsParts(command: ApplicationCommand) {
+  const row: Transition = TRANSITIONS[command];
+  return row.part !== undefined || row.requiresEveryPart === true;
+}
+
+type Context = {
+  newestRequiredPayload?: unknown;
+  registrationFee?: number;
+  parts?: PartStates | undefined;
+};
+
 export function transition(
   stage: ApplicationStage | null,
   command: ApplicationCommand,
   actorType: ActorType,
-  newestRequiredPayload?: unknown,
-  registrationFee?: number,
+  context: Context = {},
 ): TransitionResult {
   const row: Transition = TRANSITIONS[command];
 
-  const to = destination(row, stage, registrationFee);
+  const to = destination(row, stage, context.registrationFee);
   if (to === null) return { ok: false, refusal: "ILLEGAL_STAGE" };
   if (!row.actors.includes(actorType)) return { ok: false, refusal: "ACTOR_NOT_ALLOWED" };
-  if (row.requiresNewest && !carries(newestRequiredPayload, row.requiresNewest.payload)) {
+  if (row.requiresNewest && !carries(context.newestRequiredPayload, row.requiresNewest.payload)) {
     return { ok: false, refusal: "REQUIREMENT_UNMET" };
+  }
+  if (row.part && !(context.parts && row.part.from.includes(context.parts[row.part.name]))) {
+    return { ok: false, refusal: "PART_NOT_READY" };
+  }
+  if (row.requiresEveryPart && !(context.parts && everyPartDone(context.parts))) {
+    return { ok: false, refusal: "PART_NOT_READY" };
   }
 
   return {
@@ -259,6 +335,47 @@ export function transition(
     to,
     familyVisible: row.familyVisible,
     notification: TRANSITIONS[command].notification,
+  };
+}
+
+function everyPartDone(parts: PartStates) {
+  return Object.values(parts).every((state) => state === "DONE");
+}
+
+export const PART_MOVES = APPLICATION_COMMANDS.flatMap((command) => {
+  const row: Transition = TRANSITIONS[command];
+  return row.part ? [{ command, ...row.part }] : [];
+});
+
+export type PartFacts = {
+  /** The newest part-moving command of each part, if any. */
+  newest: Partial<Record<ReregistrationPart, ApplicationCommand>>;
+  /** Null while the school has not set it. */
+  fee: number | null;
+  documentsListed: number;
+  /** Required ones. Optional ones alone ask nothing of the family. */
+  documentsAsked: number;
+  hasAgreement: boolean;
+};
+
+/**
+ * Each part is the state its newest step left it in. Before any step, a part
+ * the school does not ask for is done, and one it has not set up yet waits on
+ * the school. An empty document list counts as not set up, not as asking
+ * nothing, so a forgotten list holds enrolling back.
+ */
+export function partStates(facts: PartFacts): PartStates {
+  const moved = (part: ReregistrationPart) => {
+    const command = facts.newest[part];
+    return PART_MOVES.find((move) => move.command === command)?.to;
+  };
+  return {
+    PAYMENT:
+      moved("PAYMENT") ?? (facts.fee === null ? "UNAVAILABLE" : facts.fee === 0 ? "DONE" : "DUE"),
+    DOCUMENTS:
+      moved("DOCUMENTS") ??
+      (facts.documentsListed === 0 ? "UNAVAILABLE" : facts.documentsAsked === 0 ? "DONE" : "DUE"),
+    AGREEMENT: moved("AGREEMENT") ?? (facts.hasAgreement ? "DUE" : "UNAVAILABLE"),
   };
 }
 

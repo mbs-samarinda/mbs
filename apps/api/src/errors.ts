@@ -1,4 +1,4 @@
-import type { DocumentType, SetupGap } from "@mbs/api-contract";
+import type { DocumentType, PartStates, SetupGap } from "@mbs/api-contract";
 
 /**
  * Transport-independent domain errors. Services throw these; the oRPC boundary
@@ -43,6 +43,7 @@ export class ConflictError extends Error {
     | "IDEMPOTENCY_KEY_REUSED"
     | "NOT_READY"
     | "ANOTHER_CYCLE_OPEN"
+    | "UNFINISHED_APPLICATIONS"
     | "EMAIL_TAKEN"
     | "LAST_ADMINISTRATOR"
     | "UPLOAD_INCOMPLETE"
@@ -52,6 +53,7 @@ export class ConflictError extends Error {
     | "NOT_STARTED"
     | "PUBLISHED"
     | "PUBLISH_TIME_PASSED"
+    | "AGREEMENT_CHANGED"
     | "ALREADY_HANDLED" = "CONFLICT";
   /** What the screen needs to explain the refusal, in the shape the contract declares. */
   readonly data: unknown = undefined;
@@ -69,6 +71,16 @@ export class NotReadyError extends ConflictError {
 
 export class AnotherCycleOpenError extends ConflictError {
   override readonly code = "ANOTHER_CYCLE_OPEN";
+}
+
+export class UnfinishedApplicationsError extends ConflictError {
+  override readonly code = "UNFINISHED_APPLICATIONS";
+  override readonly data: { count: number };
+
+  constructor(count: number) {
+    super("Applications of this cycle have not finished.");
+    this.data = { count };
+  }
 }
 
 export class EmailTakenError extends ConflictError {
@@ -120,6 +132,21 @@ export class PublishTimePassedError extends ConflictError {
 }
 
 export class IllegalTransitionError extends ConflictError {}
+
+/** A registrasi ulang step that its part, or enrolling that the other parts, does not allow yet. */
+export class PartNotReadyError extends IllegalTransitionError {
+  readonly parts: PartStates;
+
+  constructor(parts: PartStates) {
+    super("A registrasi ulang part is not ready for this.");
+    this.parts = parts;
+  }
+}
+
+/** The family read a version of the agreement that is no longer the newest. */
+export class AgreementChangedError extends ConflictError {
+  override readonly code = "AGREEMENT_CHANGED";
+}
 
 export class StaleSequenceError extends ConflictError {}
 

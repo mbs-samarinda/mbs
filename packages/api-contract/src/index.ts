@@ -26,6 +26,7 @@ import {
   CycleSetup,
   NotReady,
   SaveCycleInput,
+  UnfinishedApplications,
 } from "./cycle-setup.ts";
 import {
   ApplicationDecision,
@@ -72,6 +73,16 @@ import {
   WaitingProofPage,
 } from "./payment.ts";
 import {
+  AcceptAgreementInput,
+  AgreementPage,
+  EnrolledExport,
+  EnrollInput,
+  EnrollResult,
+  ExportEnrolledInput,
+  ReregistrationBoard,
+  WithdrawInput,
+} from "./reregistration.ts";
+import {
   AdmissionCycle,
   CreateCycleInput,
   CreateStaffInput,
@@ -93,6 +104,7 @@ export * from "./decision.ts";
 export * from "./document.ts";
 export * from "./interview.ts";
 export * from "./payment.ts";
+export * from "./reregistration.ts";
 export * from "./schemas.ts";
 
 /**
@@ -138,6 +150,27 @@ export const contract = {
           OPEN_IN_EARLIER_CYCLE: { status: 409 },
           TOO_MANY_CHILDREN: { status: 409 },
           IDEMPOTENCY_KEY_REUSED: { status: 409, data: ReusedKey },
+        }),
+      /** Any stage that has not ended. The committee sees who withdrew and when. */
+      withdraw: oc
+        .input(WithdrawInput)
+        .output(z.void())
+        .errors({ ALREADY_HANDLED: { status: 409 }, CONFLICT: { status: 409 } }),
+    },
+    /**
+     * Only for a child whose acceptance is published. Anyone else gets
+     * NOT_FOUND. The fee and the documents use `payments` and `documents`.
+     */
+    reregistration: {
+      agreement: oc.input(z.object({ applicationId: z.uuid() })).output(AgreementPage),
+      /** AGREEMENT_CHANGED: a newer version replaced the one on screen. */
+      accept: oc
+        .input(AcceptAgreementInput)
+        .output(z.void())
+        .errors({
+          AGREEMENT_CHANGED: { status: 409 },
+          ALREADY_HANDLED: { status: 409 },
+          CONFLICT: { status: 409 },
         }),
     },
     payments: {
@@ -272,6 +305,13 @@ export const contract = {
           CONFLICT: { status: 409 },
         }),
     },
+    reregistration: {
+      board: oc.output(ReregistrationBoard),
+      /** Children whose parts are not all done are named back in `refused`, never an error. */
+      enroll: oc.input(EnrollInput).output(EnrollResult),
+      /** Writes an audit row with the filter and the row count. */
+      exportEnrolled: oc.input(ExportEnrolledInput).output(EnrolledExport),
+    },
   },
   admin: {
     cycles: {
@@ -291,13 +331,19 @@ export const contract = {
           PUBLISHED: { status: 409 },
           IN_THE_PAST: { status: 409 },
         }),
-      /** OPEN is refused until every gap that blocks opening is filled. */
+      /**
+       * OPEN is refused until every gap that blocks opening is filled. ARCHIVED
+       * is refused while an application has not reached an end stage, because
+       * an archived cycle is read-only and could no longer set the registrasi
+       * ulang fee and documents a child accepted later still needs.
+       */
       setStatus: oc
         .input(SetCycleStatusInput)
         .output(AdmissionCycle)
         .errors({
           NOT_READY: { status: 409, data: NotReady },
           ANOTHER_CYCLE_OPEN: { status: 409 },
+          UNFINISHED_APPLICATIONS: { status: 409, data: UnfinishedApplications },
         }),
     },
     agreements: {

@@ -230,6 +230,7 @@ function errorsIn({ registrationNumber, nik }: CheckStatusInput) {
 const TURNS = {
   FAMILY: "Giliran keluarga",
   COMMITTEE: "Giliran panitia",
+  SCHOOL: "Giliran sekolah",
   NOBODY: "Selesai",
 } as const;
 

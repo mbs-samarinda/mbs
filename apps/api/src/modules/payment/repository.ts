@@ -1,12 +1,13 @@
-import { PAYMENT_QUEUE_PAGE_SIZE, type SchoolKey } from "@mbs/api-contract";
+import { PAYMENT_QUEUE_PAGE_SIZE, type PaymentPurpose, type SchoolKey } from "@mbs/api-contract";
 import { schema, type Database, type Transaction } from "@mbs/db";
-import { and, asc, count, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull, or, sql } from "drizzle-orm";
 
 import {
   fromPastCycle,
   inCommitteeScope,
   pastCycleName,
 } from "../application/committee-repository.ts";
+import { reregistrationFee } from "../reregistration/parts.ts";
 
 type Reader = Database | Transaction;
 
@@ -43,7 +44,7 @@ export async function insertReview(tx: Transaction, row: typeof paymentReviews.$
   await tx.insert(paymentReviews).values(row);
 }
 
-export async function listAttempts(tx: Reader, applicationId: string) {
+export async function listAttempts(tx: Reader, applicationId: string, purpose: PaymentPurpose) {
   return tx
     .select({
       id: payments.id,
@@ -58,7 +59,7 @@ export async function listAttempts(tx: Reader, applicationId: string) {
     .from(payments)
     .innerJoin(files, eq(files.id, payments.fileId))
     .leftJoin(paymentReviews, eq(paymentReviews.paymentId, payments.id))
-    .where(eq(payments.applicationId, applicationId))
+    .where(and(eq(payments.applicationId, applicationId), eq(payments.purpose, purpose)))
     .orderBy(asc(payments.createdAt));
 }
 
@@ -97,6 +98,7 @@ export async function loadApplicationForPayment(tx: Reader, applicationId: strin
       admissionCycleId: applications.admissionCycleId,
       registrationNumber: applications.registrationNumber,
       registrationFee: applications.registrationFee,
+      reregistrationFee,
       stage: applications.stage,
       schoolKey: schools.key,
       childName: newestProfile("childFullName"),
@@ -156,10 +158,16 @@ export async function listWaitingProofs(
   schoolKeys: readonly SchoolKey[],
   page: number,
 ) {
+  // A registrasi ulang proof waits while the stage stays REREGISTRATION. Its
+  // part refuses a second proof while one is unchecked, so an unreviewed one
+  // there is always the newest.
   const waiting = and(
     isNull(paymentReviews.id),
     inCommitteeScope(schoolKeys),
-    eq(applications.stage, "PAYMENT_REVIEW"),
+    or(
+      and(eq(applications.stage, "PAYMENT_REVIEW"), eq(payments.purpose, "REGISTRATION")),
+      and(eq(applications.stage, "REREGISTRATION"), eq(payments.purpose, "REREGISTRATION")),
+    ),
   );
 
   const [[total], rows] = await Promise.all([
@@ -176,6 +184,7 @@ export async function listWaitingProofs(
     tx
       .select({
         paymentId: payments.id,
+        purpose: payments.purpose,
         applicationId: applications.id,
         registrationNumber: applications.registrationNumber,
         schoolKey: schools.key,
@@ -203,11 +212,15 @@ export async function listWaitingProofs(
   return { rows, total: total?.total ?? 0, carried: total?.carried ?? 0 };
 }
 
-export async function findNewestPayment(tx: Reader, applicationId: string) {
+export async function findNewestPayment(
+  tx: Reader,
+  applicationId: string,
+  purpose: PaymentPurpose,
+) {
   const [found] = await tx
     .select()
     .from(payments)
-    .where(eq(payments.applicationId, applicationId))
+    .where(and(eq(payments.applicationId, applicationId), eq(payments.purpose, purpose)))
     .orderBy(desc(payments.createdAt))
     .limit(1);
   return found ?? null;

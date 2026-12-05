@@ -241,7 +241,14 @@ describe("cycles", () => {
     await save({
       section: "messages",
       cycleId: old.id,
-      schools: [{ schoolKey: "sma", acceptedInstructions: "Selamat.", rejectedInstructions: null }],
+      schools: [
+        {
+          schoolKey: "sma",
+          acceptedInstructions: "Selamat.",
+          rejectedInstructions: null,
+          enrolledInstructions: null,
+        },
+      ],
     });
     const later = new Date(Date.parse(cycleInput.registrationOpenAt) + 365 * DAY).toISOString();
 
@@ -445,7 +452,14 @@ describe("cycle sections", () => {
         {
           section: "messages",
           cycleId: cycle.id,
-          schools: [{ schoolKey: "smp", acceptedInstructions: "Halo", rejectedInstructions: null }],
+          schools: [
+            {
+              schoolKey: "smp",
+              acceptedInstructions: "Halo",
+              rejectedInstructions: null,
+              enrolledInstructions: null,
+            },
+          ],
         },
         smaOnly,
       ),
@@ -514,8 +528,18 @@ describe("history for a scoped administrator", () => {
       section: "messages",
       cycleId: cycle.id,
       schools: [
-        { schoolKey: "smp", acceptedInstructions: "Rahasia SMP", rejectedInstructions: null },
-        { schoolKey: "sma", acceptedInstructions: "Untuk SMA", rejectedInstructions: null },
+        {
+          schoolKey: "smp",
+          acceptedInstructions: "Rahasia SMP",
+          rejectedInstructions: null,
+          enrolledInstructions: null,
+        },
+        {
+          schoolKey: "sma",
+          acceptedInstructions: "Untuk SMA",
+          rejectedInstructions: null,
+          enrolledInstructions: null,
+        },
       ],
     });
     await save({

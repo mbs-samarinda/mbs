@@ -25,6 +25,7 @@ import { runCommand, type Actor, type RequestMeta } from "../application/service
 import type { StaffContext } from "../auth/authorization.ts";
 import { listNotesOf } from "../interview/repository.ts";
 import type { OutboxSettings } from "../notification/outbox.ts";
+import { promiseReregistration } from "../reregistration/repository.ts";
 import {
   findForDecision,
   hasPublished,
@@ -184,7 +185,13 @@ async function publishOne(tx: Transaction, applicationId: string, outbox: Outbox
     { applicationId, actor: PUBLISHER, expectedSeq: null, idempotencyKey: null },
     command,
     outbox,
-    { isRetry: async () => false, write: async () => payload },
+    {
+      isRetry: async () => false,
+      write: async (inner, application) => {
+        if (command === "PUBLISH_ACCEPTED") await promiseReregistration(inner, application);
+        return payload;
+      },
+    },
   );
   return true;
 }

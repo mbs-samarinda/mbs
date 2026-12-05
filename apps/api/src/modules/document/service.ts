@@ -1,7 +1,11 @@
 import {
   COMMAND_PAYLOADS,
+  DeskStage,
   DOCUMENT_QUEUE_PAGE_SIZE,
   DocumentFile,
+  type ApplicationCommand,
+  type ApplicationStage,
+  type DocumentStage,
   type ApplicationToReview,
   type BeginDocumentUploadInput,
   type ChooseInterviewModeInput,
@@ -18,7 +22,7 @@ import {
   type SubmitDocumentsInput,
   type WaitingApplicationPage,
 } from "@mbs/api-contract";
-import type { Database } from "@mbs/db";
+import type { Database, Transaction } from "@mbs/db";
 import {
   DOCUMENT_CONTENT_TYPES,
   DOCUMENT_LABELS,
@@ -28,6 +32,7 @@ import {
 
 import {
   AlreadyHandledError,
+  ConflictError,
   DocumentsIncompleteError,
   ForbiddenError,
   IllegalTransitionError,
@@ -40,6 +45,7 @@ import { appendAuditLog } from "../audit.ts";
 import type { StaffContext } from "../auth/authorization.ts";
 import { KEY_PREFIXES, type Files } from "../files/service.ts";
 import type { OutboxSettings } from "../notification/outbox.ts";
+import { loadPartStates } from "../reregistration/parts.ts";
 import {
   findApplicationForStaff,
   insertDocument,
@@ -52,7 +58,34 @@ import {
   type Upload,
 } from "./repository.ts";
 
-const STAGE = "REGISTRATION";
+/** From the accepted result on, the documents a family deals with are the registrasi ulang ones. */
+function roundOf(stage: ApplicationStage): DocumentStage {
+  return stage === "REREGISTRATION" || stage === "ENROLLED" ? "REREGISTRATION" : "REGISTRATION";
+}
+
+const COMMANDS = {
+  REGISTRATION: {
+    send: "SUBMIT_DOCUMENTS",
+    fix: "REQUEST_DOCUMENT_FIX",
+    verify: "VERIFY_DOCUMENTS",
+  },
+  REREGISTRATION: {
+    send: "SUBMIT_REREGISTRATION",
+    fix: "REQUEST_REREGISTRATION_FIX",
+    verify: "VERIFY_REREGISTRATION_DOCUMENTS",
+  },
+} as const satisfies Record<
+  DocumentStage,
+  { send: ApplicationCommand; fix: ApplicationCommand; verify: ApplicationCommand }
+>;
+
+/** Registration's documents wait on the family by stage. Registrasi ulang's wait by their part. */
+async function familyHolds(db: Database, application: { id: string; stage: ApplicationStage }) {
+  if (roundOf(application.stage) === "REGISTRATION") return application.stage === "DOCUMENTS_DUE";
+  if (application.stage !== "REREGISTRATION") return false;
+  const { DOCUMENTS } = await loadPartStates(db, application.id);
+  return DOCUMENTS === "DUE" || DOCUMENTS === "RETURNED";
+}
 
 const REASON_MAX = COMMAND_PAYLOADS.REQUEST_DOCUMENT_FIX.shape.reason.maxLength!;
 
@@ -114,12 +147,13 @@ export async function loadDocumentsPage(
   applicationId: string,
 ): Promise<DocumentsPage> {
   const application = await mine(db, applicationId, family.userId);
-  const [requirements, uploads] = await Promise.all([
-    listRequirements(db, application.id),
-    listUploads(db, application.id),
+  const round = roundOf(application.stage);
+  const [requirements, uploads, familyHoldsIt] = await Promise.all([
+    listRequirements(db, application.id, round),
+    listUploads(db, application.id, round),
+    familyHolds(db, application),
   ]);
   const grouped = byType(uploads);
-  const familyHoldsIt = application.stage === "DOCUMENTS_DUE";
 
   return {
     applicationId: application.id,
@@ -127,6 +161,8 @@ export async function loadDocumentsPage(
     registrationNumber: application.registrationNumber,
     schoolKey: schoolKeyOf(application),
     stage: familyStage(application.stage),
+    round,
+    canSend: familyHoldsIt,
     interviewMode: application.interviewMode,
     documents: await Promise.all(
       requirements.map(async ({ type, required }) => {
@@ -154,10 +190,10 @@ export async function loadDocumentsPage(
  * documents the committee reopened are accepted, so an untouched one cannot be
  * replaced behind the committee's back.
  */
-async function openTypes(db: Database, applicationId: string) {
+async function openTypes(db: Database, applicationId: string, round: DocumentStage) {
   const [requirements, uploads] = await Promise.all([
-    listRequirements(db, applicationId),
-    listUploads(db, applicationId),
+    listRequirements(db, applicationId, round),
+    listUploads(db, applicationId, round),
   ]);
   const grouped = byType(uploads);
   const reopened = requirements.filter(({ type }) => isReopened(grouped.get(type) ?? []));
@@ -172,10 +208,10 @@ export async function beginDocumentUpload(
   input: BeginDocumentUploadInput,
 ): Promise<SignedUpload> {
   const application = await mine(db, input.applicationId, family.userId);
-  if (application.stage !== "DOCUMENTS_DUE") {
+  if (!(await familyHolds(db, application))) {
     throw new AlreadyHandledError("This application is not waiting for documents.");
   }
-  if (!(await openTypes(db, application.id)).has(input.type)) {
+  if (!(await openTypes(db, application.id, roundOf(application.stage))).has(input.type)) {
     throw new ForbiddenError("This document is not open for upload.");
   }
   const problem = documentProblem(input);
@@ -202,10 +238,10 @@ export async function saveDocument(
   input: SaveDocumentInput,
 ) {
   const application = await mine(db, input.applicationId, family.userId);
-  if (application.stage !== "DOCUMENTS_DUE") {
+  if (!(await familyHolds(db, application))) {
     throw new AlreadyHandledError("This application is not waiting for documents.");
   }
-  if (!(await openTypes(db, application.id)).has(input.type)) {
+  if (!(await openTypes(db, application.id, roundOf(application.stage))).has(input.type)) {
     throw new ForbiddenError("This document is not open for upload.");
   }
 
@@ -218,7 +254,7 @@ export async function saveDocument(
       });
       await insertDocument(tx, {
         applicationId: application.id,
-        stage: STAGE,
+        stage: roundOf(application.stage),
         type: input.type,
         fileId: file.id,
         createdByUserId: family.userId,
@@ -266,9 +302,10 @@ export async function submitDocuments(
   outbox: OutboxSettings,
 ) {
   const application = await mine(db, input.applicationId, family.userId);
+  const round = roundOf(application.stage);
   const [requirements, uploads] = await Promise.all([
-    listRequirements(db, application.id),
-    listUploads(db, application.id),
+    listRequirements(db, application.id, round),
+    listUploads(db, application.id, round),
   ]);
   const grouped = byType(uploads);
   const missing: DocumentType[] = [];
@@ -277,11 +314,12 @@ export async function submitDocuments(
     const open = newest === undefined ? required : newest.decision === "NEEDS_FIX";
     if (open) missing.push(type);
   }
-  const modeMissing = application.interviewMode === null;
+  const modeMissing = round === "REGISTRATION" && application.interviewMode === null;
   if (missing.length > 0 || modeMissing) {
     throw new DocumentsIncompleteError({ missing, modeMissing });
   }
 
+  const command = COMMANDS[round].send;
   await runCommand(
     db,
     {
@@ -291,11 +329,11 @@ export async function submitDocuments(
       idempotencyKey: input.idempotencyKey,
       meta,
     },
-    "SUBMIT_DOCUMENTS",
+    command,
     outbox,
     {
-      isRetry: async (event) => event.command === "SUBMIT_DOCUMENTS",
-      write: async () => COMMAND_PAYLOADS.SUBMIT_DOCUMENTS.parse({ payloadVersion: 1 }),
+      isRetry: async (event) => event.command === command,
+      write: async () => COMMAND_PAYLOADS[command].parse({ payloadVersion: 1 }),
     },
   );
 }
@@ -316,7 +354,7 @@ export async function listDocumentQueue(
       childName: row.childName,
       registrationNumber: row.registrationNumber,
       schoolKey: schoolKeyOf(row),
-      stage: deskStage(row.stage),
+      stage: DeskStage.parse(row.stage),
       waitingSince: row.waitingSince.toISOString(),
       documentCount: row.documentCount,
       pastCycle: row.pastCycle,
@@ -341,10 +379,11 @@ export async function openApplicationDocuments(
     if (!application) throw new NotFoundError("No such application.");
     // Refuse before the view is recorded, or a staff member is credited with
     // reading documents the page never showed them.
-    const stage = deskStage(application.stage);
+    const stage = await deskStage(tx, application);
+    const round = roundOf(application.stage);
     const [requirements, uploads] = await Promise.all([
-      listRequirements(tx, application.id),
-      listUploads(tx, application.id),
+      listRequirements(tx, application.id, round),
+      listUploads(tx, application.id, round),
     ]);
     await appendAuditLog(tx, {
       actorType: "STAFF",
@@ -393,10 +432,34 @@ export async function openApplicationDocuments(
   };
 }
 
+const UNSENT_REASON = "Sekolah baru meminta dokumen ini. Kirimkan juga.";
+
+/**
+ * Required registrasi ulang types with no upload. Registration's list is copied
+ * when the family applies, but registrasi ulang's may be set late and grow
+ * after the family sent, so a check can find one the family never could send.
+ */
+async function unsentRequired(
+  db: Database | Transaction,
+  applicationId: string,
+  round: DocumentStage,
+): Promise<DocumentType[]> {
+  if (round === "REGISTRATION") return [];
+  const [requirements, uploads] = await Promise.all([
+    listRequirements(db, applicationId, round),
+    listUploads(db, applicationId, round),
+  ]);
+  const sent = new Set(uploads.map((upload) => upload.type));
+  return requirements
+    .filter((requirement) => requirement.required && !sent.has(requirement.type))
+    .map((requirement) => requirement.type);
+}
+
 /**
  * The whole sitting in one call. Any fix sends the application back together,
  * so a family is asked once rather than after each document, and all-verified
- * moves it to screening.
+ * moves it to screening. A required document never sent counts as a fix, so
+ * the part cannot be done without it and the family gets to send it.
  */
 export async function sendDocumentResult(
   db: Database,
@@ -408,9 +471,12 @@ export async function sendDocumentResult(
   const application = await findApplicationForStaff(db, input.applicationId, staff.schoolKeys);
   if (!application) throw new NotFoundError("No such application.");
 
-  const command = input.marks.some((mark) => mark.decision === "NEEDS_FIX")
-    ? "REQUEST_DOCUMENT_FIX"
-    : "VERIFY_DOCUMENTS";
+  const round = roundOf(application.stage);
+  const unsent = await unsentRequired(db, application.id, round);
+  const command =
+    unsent.length > 0 || input.marks.some((mark) => mark.decision === "NEEDS_FIX")
+      ? COMMANDS[round].fix
+      : COMMANDS[round].verify;
 
   await asAlreadyHandled(async () => {
     await runCommand(
@@ -437,7 +503,7 @@ export async function sendDocumentResult(
           }
           // Only the newest upload of a type is reviewable. Marking an older
           // one would decide a file the family has already replaced.
-          const uploads = await listUploads(tx, application.id);
+          const uploads = await listUploads(tx, application.id, round);
           const newest = [...byType(uploads).values()].map((list) => list.at(-1)!);
           const marked = new Set(ids);
           if (ids.some((id) => !newest.some((upload) => upload.id === id))) {
@@ -450,6 +516,12 @@ export async function sendDocumentResult(
               "Some documents on this application were left undecided.",
             );
           }
+          if (
+            command === COMMANDS[round].verify &&
+            (await unsentRequired(tx, application.id, round)).length > 0
+          ) {
+            throw new ConflictError("The school asked for another document just now.");
+          }
           for (const mark of input.marks) {
             await insertDocumentReview(tx, {
               documentId: mark.documentId,
@@ -459,12 +531,12 @@ export async function sendDocumentResult(
             });
           }
           const typeOf = new Map(newest.map((upload) => [upload.id, upload.type]));
-          return command === "REQUEST_DOCUMENT_FIX"
-            ? COMMAND_PAYLOADS.REQUEST_DOCUMENT_FIX.parse({
+          return command === COMMANDS[round].fix
+            ? COMMAND_PAYLOADS[command].parse({
                 payloadVersion: 1,
-                reason: fixReason(input.marks, typeOf),
+                reason: fixReason(input.marks, typeOf, unsent),
               })
-            : COMMAND_PAYLOADS.VERIFY_DOCUMENTS.parse({ payloadVersion: 1 });
+            : COMMAND_PAYLOADS[command].parse({ payloadVersion: 1 });
         },
       },
     );
@@ -480,15 +552,18 @@ export async function sendDocumentResult(
 function fixReason(
   marks: readonly { documentId: string; decision: string; reason?: string | undefined }[],
   typeOf: ReadonlyMap<string, DocumentType>,
+  unsent: readonly DocumentType[],
 ) {
-  const note = marks
-    .filter((mark) => mark.decision === "NEEDS_FIX" && mark.reason?.trim())
-    .map((mark) => {
-      const type = typeOf.get(mark.documentId);
-      const label = type ? DOCUMENT_LABELS[type] : "Dokumen";
-      return `${label}: ${mark.reason!.trim()}`;
-    })
-    .join("\n\n");
+  const note = [
+    ...marks
+      .filter((mark) => mark.decision === "NEEDS_FIX" && mark.reason?.trim())
+      .map((mark) => {
+        const type = typeOf.get(mark.documentId);
+        const label = type ? DOCUMENT_LABELS[type] : "Dokumen";
+        return `${label}: ${mark.reason!.trim()}`;
+      }),
+    ...unsent.map((type) => `${DOCUMENT_LABELS[type]}: ${UNSENT_REASON}`),
+  ].join("\n\n");
   return note.length <= REASON_MAX ? note : `${note.slice(0, REASON_MAX - 1).trimEnd()}…`;
 }
 
@@ -551,11 +626,20 @@ async function mine(db: Database, applicationId: string, userId: string) {
   return found;
 }
 
-function deskStage(stage: string): "DOCUMENTS_REVIEW" | "SCREENING" {
-  if (stage !== "DOCUMENTS_REVIEW" && stage !== "SCREENING") {
-    throw new AlreadyHandledError("This application is not waiting for the committee.");
+/** Registrasi ulang documents are on the desk only while they wait for a check. */
+async function deskStage(
+  db: Database | Transaction,
+  application: { id: string; stage: ApplicationStage },
+): Promise<DeskStage> {
+  const { stage } = application;
+  if (stage === "DOCUMENTS_REVIEW" || stage === "SCREENING") return stage;
+  if (
+    stage === "REREGISTRATION" &&
+    (await loadPartStates(db, application.id)).DOCUMENTS === "SENT"
+  ) {
+    return stage;
   }
-  return stage;
+  throw new AlreadyHandledError("This application is not waiting for the committee.");
 }
 
 function schoolKeyOf({ schoolKey }: { schoolKey: string }) {

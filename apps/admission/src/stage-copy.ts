@@ -1,5 +1,15 @@
 import { serverNow } from "@mbs/api-client/http";
-import type { ActorType, FamilyApplication, FamilyCommand, FamilyStage } from "@mbs/api-contract";
+import {
+  REREGISTRATION_PARTS,
+  type ActorType,
+  type FamilyApplication,
+  type FamilyApplicationSummary,
+  type FamilyCommand,
+  type FamilyStage,
+  type PartState,
+  type PartStates,
+  type ReregistrationPart,
+} from "@mbs/api-contract";
 import type { Milestone } from "@mbs/school-config";
 import { formatDateTime } from "@mbs/school-config/format";
 
@@ -8,6 +18,7 @@ import { formatFee, formatList, schoolName } from "./format.ts";
 export const TURNS = {
   FAMILY: "Giliran kamu",
   COMMITTEE: "Giliran panitia",
+  SCHOOL: "Giliran sekolah",
   NOBODY: "Selesai",
 } as const;
 
@@ -101,10 +112,8 @@ export const STAGE_COPY: Record<FamilyStage, StageCopy> = {
     turn: "FAMILY",
     title: "Diterima",
     at: "REREGISTRATION",
-    next: (application) =>
-      sentBack(application, "REQUEST_REREGISTRATION_FIX")
-        ? "Ada bagian daftar ulang yang perlu diperbaiki. Caranya akan muncul di halaman ini."
-        : `Selamat, ${application.childName} diterima di ${schoolName(application.schoolKey)}! Langkah berikutnya daftar ulang. Caranya akan muncul di halaman ini.`,
+    next: ({ childName, schoolKey }) =>
+      `Selamat, ${childName} diterima di ${schoolName(schoolKey)}! Langkah berikutnya daftar ulang: bayar biaya daftar ulang, unggah dokumen daftar ulang, dan setujui ketentuan sekolah.`,
   },
   REREGISTRATION_REVIEW: {
     turn: "COMMITTEE",
@@ -158,9 +167,14 @@ export const EVENT_TITLES: Record<FamilyCommand, string | ((actor: ActorType) =>
   RECORD_NO_SHOW: "Tercatat tidak hadir di wawancara",
   PUBLISH_ACCEPTED: "Hasil diumumkan: diterima",
   PUBLISH_NOT_ACCEPTED: "Hasil diumumkan: tidak diterima",
-  SUBMIT_REREGISTRATION: "Daftar ulang dikirim",
-  REQUEST_REREGISTRATION_FIX: "Daftar ulang perlu diperbaiki",
-  CONFIRM_ENROLLMENT: "Resmi terdaftar",
+  UPLOAD_REREGISTRATION_PROOF: "Bukti transfer daftar ulang dikirim",
+  APPROVE_REREGISTRATION_PAYMENT: "Biaya daftar ulang dikonfirmasi",
+  REJECT_REREGISTRATION_PAYMENT: "Bukti transfer daftar ulang perlu diunggah ulang",
+  SUBMIT_REREGISTRATION: "Dokumen daftar ulang dikirim",
+  REQUEST_REREGISTRATION_FIX: "Dokumen daftar ulang perlu diperbaiki",
+  VERIFY_REREGISTRATION_DOCUMENTS: "Dokumen daftar ulang lengkap",
+  ACCEPT_AGREEMENT: "Ketentuan sekolah disetujui",
+  CONFIRM_ENROLLMENT: "Resmi jadi siswa",
   WITHDRAW: by("Pendaftaran dibatalkan"),
   CHANGE_INTERVIEW_MODE: by("Cara wawancara diganti"),
   EDIT_PROFILE: by("Data pendaftaran diubah"),
@@ -212,4 +226,98 @@ function documentsToPrepare(documents: FamilyApplication["documents"]) {
   ]
     .filter(Boolean)
     .join(" ");
+}
+
+export const PART_TITLES: Record<ReregistrationPart, string> = {
+  PAYMENT: "Biaya daftar ulang",
+  DOCUMENTS: "Dokumen daftar ulang",
+  AGREEMENT: "Ketentuan sekolah",
+};
+
+export const waitsOnFamily = (state: PartState) => state === "DUE" || state === "RETURNED";
+
+/** The one line a part's state reads as, in the words the payment and document pages use. */
+export function partStateText(part: ReregistrationPart, state: PartState) {
+  if (part === "AGREEMENT") {
+    if (state === "DONE") return "Disetujui";
+    return state === "UNAVAILABLE" ? "Belum tersedia" : "Belum disetujui";
+  }
+  return {
+    DUE: part === "PAYMENT" ? "Belum bayar" : "Belum dikirim",
+    SENT: "Menunggu dicek",
+    RETURNED: "Perlu diperbaiki",
+    DONE: "Sudah dicek",
+    UNAVAILABLE: "Belum ditetapkan",
+  }[state];
+}
+
+type Waiting = "DUE" | "RETURNED";
+
+const WAITING_TITLES: Record<ReregistrationPart, Record<Waiting, string>> = {
+  PAYMENT: { DUE: "Bayar biaya daftar ulang", RETURNED: "Kirim ulang bukti transfer" },
+  DOCUMENTS: { DUE: "Unggah dokumen daftar ulang", RETURNED: "Perbaiki dokumen daftar ulang" },
+  AGREEMENT: { DUE: "Setujui ketentuan sekolah", RETURNED: "Setujui ketentuan sekolah" },
+};
+
+/**
+ * What registrasi ulang says, from its parts. "Giliran kamu" only while a part
+ * really waits on the family, and the title names that part when only one does.
+ */
+export function reregistrationCopy(
+  parts: PartStates,
+  { childName, schoolKey }: Pick<FamilyApplicationSummary, "childName" | "schoolKey">,
+): { turn: keyof typeof TURNS; title: string; body: string } {
+  const waiting = REREGISTRATION_PARTS.filter((part) => waitsOnFamily(parts[part]));
+  const school = schoolName(schoolKey);
+  if (REREGISTRATION_PARTS.every((part) => parts[part] === "DUE")) {
+    return {
+      turn: "FAMILY",
+      title: `Diterima di ${school}`,
+      body: "Selamat! Langkah berikutnya daftar ulang. Ada tiga bagian, dan kamu bisa mengerjakannya dalam urutan mana saja.",
+    };
+  }
+  const [only] = waiting;
+  const state = only && parts[only];
+  if (waiting.length === 1 && only && (state === "DUE" || state === "RETURNED")) {
+    return {
+      turn: "FAMILY",
+      title: WAITING_TITLES[only][state],
+      body:
+        state === "RETURNED"
+          ? "Panitia meminta perbaikan. Bagian lain tidak perlu diulang."
+          : REREGISTRATION_PARTS.every((part) => part === only || parts[part] === "DONE")
+            ? "Tinggal satu bagian lagi."
+            : "Bagian lain sedang dicek panitia atau disiapkan sekolah.",
+    };
+  }
+  if (waiting.length > 1) {
+    return {
+      turn: "FAMILY",
+      title: "Lengkapi daftar ulang",
+      body: `${waiting.length} bagian menunggu kamu.`,
+    };
+  }
+  if (REREGISTRATION_PARTS.some((part) => parts[part] === "SENT")) {
+    return { turn: "COMMITTEE", title: "Panitia memeriksa daftar ulang", body: WAIT };
+  }
+  if (REREGISTRATION_PARTS.some((part) => parts[part] === "UNAVAILABLE")) {
+    return {
+      turn: "SCHOOL",
+      title: "Menunggu sekolah",
+      body: `Sekolah belum menyiapkan semua bagian daftar ulang. Kalau lama, hubungi panitia PPDB ${school}.`,
+    };
+  }
+  return {
+    turn: "COMMITTEE",
+    title: "Menunggu peresmian",
+    body: `Semua bagian sudah dicek. Panitia akan meresmikan ${childName} sebagai siswa, lalu mengabari kamu lewat email.`,
+  };
+}
+
+/** The turn and title a list row or a page heading shows. */
+export function headline(application: FamilyApplicationSummary) {
+  if (application.stage === "REREGISTRATION" && application.parts) {
+    return reregistrationCopy(application.parts, application);
+  }
+  return STAGE_COPY[application.stage];
 }

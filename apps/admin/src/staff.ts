@@ -180,3 +180,8 @@ export const applicationDecisionQuery = (applicationId: string) =>
     queryKey: ["decisions", "one", applicationId],
     queryFn: () => api.staff.decisions.open({ applicationId }),
   });
+
+export const reregistrationBoardQuery = queryOptions({
+  queryKey: ["reregistration"],
+  queryFn: () => api.staff.reregistration.board(),
+});

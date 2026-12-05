@@ -1,3 +1,4 @@
+import type { FamilyReregistration } from "@mbs/api-contract";
 import { APPLICANT_RULES } from "@mbs/api-contract/applicant-rules";
 import type { SchoolKey } from "@mbs/school-config";
 import { screen, waitFor, within } from "@testing-library/react";
@@ -827,7 +828,7 @@ describe("the status page", () => {
     expect(screen.queryByText(/Pesan dari/)).toBeNull();
   });
 
-  it("shows an accepted child the next step and the school's message", async () => {
+  it("shows an accepted child the three parts and the school's message", async () => {
     stubApi({
       ...READY,
       [GET]: [
@@ -835,21 +836,77 @@ describe("the status page", () => {
           body: applicationOf({
             stage: "REREGISTRATION",
             schoolMessage: "Daftar ulang dibuka 16 Desember.\nBawa akta asli.",
+            parts: { PAYMENT: "DUE", DOCUMENTS: "DUE", AGREEMENT: "DUE" },
+            reregistration: reregistrationOf(),
             events: [{ command: "PUBLISH_ACCEPTED", at: at(4), actor: "SYSTEM", reason: null }],
           }),
         },
       ],
     });
     open(`/status/${APPLICATION_ID}`);
-    expect(await screen.findByRole("heading", { name: "Diterima" })).toBeVisible();
-    const next = screen.getByText(/Langkah berikutnya daftar ulang/);
-    expect(next).toBeVisible();
-    expect(next).not.toHaveTextContent(/bayar|unggah|setujui/i);
     expect(
-      screen.getByRole("heading", { name: "Pesan dari SMP Islam Terpadu Madina" }),
+      await screen.findByRole("heading", { name: "Diterima di SMP Islam Terpadu Madina" }),
     ).toBeVisible();
+    expect(screen.getByText("Giliran kamu")).toBeVisible();
+    for (const part of ["Biaya daftar ulang", "Dokumen daftar ulang", "Ketentuan sekolah"]) {
+      expect(screen.getByRole("heading", { name: part })).toBeVisible();
+    }
+    expect(screen.getByRole("link", { name: "Bayar" })).toHaveAttribute(
+      "href",
+      `/bayar/${APPLICATION_ID}`,
+    );
+    expect(screen.getByRole("link", { name: "Baca dan setujui" })).toHaveAttribute(
+      "href",
+      `/ketentuan/${APPLICATION_ID}`,
+    );
     expect(screen.getByText(/Bawa akta asli/)).toBeVisible();
-    expect(screen.getByText(/Hasil diumumkan: diterima/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Batalkan pendaftaran" })).toBeVisible();
+  });
+
+  it("names the one part left in the heading", async () => {
+    stubApi({
+      ...READY,
+      [GET]: [
+        {
+          body: applicationOf({
+            stage: "REREGISTRATION",
+            parts: { PAYMENT: "DONE", DOCUMENTS: "DONE", AGREEMENT: "DUE" },
+            reregistration: reregistrationOf({
+              parts: { PAYMENT: "DONE", DOCUMENTS: "DONE", AGREEMENT: "DUE" },
+            }),
+          }),
+        },
+      ],
+    });
+    open(`/status/${APPLICATION_ID}`);
+    expect(await screen.findByRole("heading", { name: "Setujui ketentuan sekolah" })).toBeVisible();
+    expect(screen.getByText("Tinggal satu bagian lagi.")).toBeVisible();
+  });
+
+  it("welcomes an enrolled child with the school's next steps", async () => {
+    stubApi({
+      ...READY,
+      [GET]: [
+        {
+          body: applicationOf({
+            stage: "ENROLLED",
+            schoolMessage: "Masuk asrama 3 Januari 2027.",
+            reregistration: reregistrationOf({
+              parts: { PAYMENT: "DONE", DOCUMENTS: "DONE", AGREEMENT: "DONE" },
+              accepted: { version: 3, typedName: "Siti Rahmawati", at: at(5) },
+            }),
+            events: [{ command: "CONFIRM_ENROLLMENT", at: at(6), actor: "STAFF", reason: null }],
+          }),
+        },
+      ],
+    });
+    open(`/status/${APPLICATION_ID}`);
+    expect(
+      await screen.findByRole("heading", { name: "Selamat datang di SMP Islam Terpadu Madina" }),
+    ).toBeVisible();
+    expect(screen.getByText("Masuk asrama 3 Januari 2027.")).toBeVisible();
+    expect(screen.getByText(/Disetujui Siti Rahmawati/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Batalkan pendaftaran" })).toBeNull();
   });
 
   it("tells a child who was not accepted plainly, and who to ask when the school wrote nothing", async () => {
@@ -869,3 +926,19 @@ describe("the status page", () => {
     ).toBeVisible();
   });
 });
+
+function reregistrationOf(changes: Partial<FamilyReregistration> = {}): FamilyReregistration {
+  return {
+    parts: { PAYMENT: "DUE", DOCUMENTS: "DUE", AGREEMENT: "DUE" },
+    fee: 2_500_000,
+    proofSentAt: null,
+    documentsRequired: 1,
+    agreement: {
+      id: "22222222-2222-4222-8222-222222222222",
+      version: 3,
+      savedAt: "2026-12-01T01:00:00.000Z",
+    },
+    accepted: null,
+    ...changes,
+  };
+}

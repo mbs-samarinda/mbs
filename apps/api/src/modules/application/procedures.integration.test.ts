@@ -427,6 +427,7 @@ describe("list and get", () => {
         schoolKey: "sma",
         childName: "Umar",
         stage: "PAYMENT_DUE",
+        parts: null,
       },
       {
         id: first,
@@ -434,6 +435,7 @@ describe("list and get", () => {
         schoolKey: "smp",
         childName: "Aisyah Ramadhani",
         stage: "PAYMENT_DUE",
+        parts: null,
       },
     ]);
   });

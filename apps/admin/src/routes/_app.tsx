@@ -19,6 +19,7 @@ import {
 import { cn } from "cn";
 import {
   CalendarRangeIcon,
+  ClipboardCheckIcon,
   HomeIcon,
   InboxIcon,
   LogOutIcon,
@@ -39,6 +40,7 @@ import {
   dashboardQuery,
   decisionBoardQuery,
   interviewDeskQuery,
+  reregistrationBoardQuery,
   visitorQuery,
   waitingDocumentsQuery,
   waitingProofsQuery,
@@ -210,6 +212,10 @@ function Nav({
     ...decisionBoardQuery("UNDECIDED"),
     select: (data) => data.pages[0]?.counts.undecided,
   });
+  const readyToEnroll = useQuery({
+    ...reregistrationBoardQuery,
+    select: (data) => data.schools.reduce((sum, school) => sum + school.ready, 0),
+  });
   const onList = pathname === "/pendaftar";
   const { tampil, sekolah }: { tampil?: unknown; sekolah?: unknown } = search;
   const ordered = SCHOOL_KEYS.filter((key) => schools.includes(key));
@@ -289,6 +295,16 @@ function Nav({
           <ScaleIcon aria-hidden className="size-4 shrink-0" />
           <span className="flex-1">Keputusan</span>
           {count(undecided.data)}
+        </Link>
+        <Link
+          to="/daftar-ulang"
+          className={NAV_ITEM}
+          aria-current={current(pathname === "/daftar-ulang")}
+          onClick={onNavigate}
+        >
+          <ClipboardCheckIcon aria-hidden className="size-4 shrink-0" />
+          <span className="flex-1">Daftar ulang</span>
+          {count(readyToEnroll.data)}
         </Link>
       </div>
       {ordered.length > 0 && (

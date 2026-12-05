@@ -28,3 +28,9 @@ export const paymentQuery = (accountId: string, applicationId: string) =>
     queryKey: ["payments", accountId, applicationId],
     queryFn: () => api.applicant.payments.get({ applicationId }),
   });
+
+export const agreementQuery = (accountId: string, applicationId: string) =>
+  queryOptions({
+    queryKey: ["agreement", accountId, applicationId],
+    queryFn: () => api.applicant.reregistration.agreement({ applicationId }),
+  });

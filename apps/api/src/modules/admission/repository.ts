@@ -1,6 +1,7 @@
 import type { CycleStatus, DocumentStage, DocumentType } from "@mbs/api-contract";
 import { schema, type Database, type Transaction } from "@mbs/db";
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { END_STAGES } from "@mbs/school-config";
+import { and, asc, desc, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
 
 type Executor = Database | Transaction;
 
@@ -153,6 +154,19 @@ export async function findOpenCycleOtherThan(db: Executor, cycleId: string) {
   return rows[0] ?? null;
 }
 
+export async function countUnfinished(db: Executor, cycleId: string) {
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(schema.applications)
+    .where(
+      and(
+        eq(schema.applications.admissionCycleId, cycleId),
+        notInArray(schema.applications.stage, [...END_STAGES]),
+      ),
+    );
+  return row?.count ?? 0;
+}
+
 export async function updateCycleStatus(db: Executor, cycleId: string, status: CycleStatus) {
   const rows = await db
     .update(schema.admissionCycles)
@@ -206,6 +220,7 @@ export async function listSchoolSettings(db: Executor, cycleId: string) {
       reregistrationFee: schema.schoolAdmissionSettings.reregistrationFee,
       acceptedInstructions: schema.schoolAdmissionSettings.acceptedInstructions,
       rejectedInstructions: schema.schoolAdmissionSettings.rejectedInstructions,
+      enrolledInstructions: schema.schoolAdmissionSettings.enrolledInstructions,
     })
     .from(schema.schoolAdmissionSettings)
     .innerJoin(schema.schools, eq(schema.schools.id, schema.schoolAdmissionSettings.schoolId))
@@ -243,6 +258,7 @@ type SchoolSettingValues = Partial<
     | "reregistrationFee"
     | "acceptedInstructions"
     | "rejectedInstructions"
+    | "enrolledInstructions"
   >
 >;
 
@@ -269,9 +285,9 @@ export async function copySchoolSetup(db: Executor, fromCycleId: string, toCycle
   await db.execute(sql`
     insert into school_admission_settings
       (admission_cycle_id, school_id, fee_override, reregistration_fee, is_enabled,
-       accepted_instructions, rejected_instructions)
+       accepted_instructions, rejected_instructions, enrolled_instructions)
     select ${toCycleId}, school_id, fee_override, reregistration_fee, is_enabled,
-       accepted_instructions, rejected_instructions
+       accepted_instructions, rejected_instructions, enrolled_instructions
     from school_admission_settings where admission_cycle_id = ${fromCycleId}
   `);
   await db.execute(sql`

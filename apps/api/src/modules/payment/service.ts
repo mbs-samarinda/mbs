@@ -2,6 +2,9 @@ import {
   COMMAND_PAYLOADS,
   PAYMENT_QUEUE_PAGE_SIZE,
   ProofFile,
+  type ApplicationCommand,
+  type ApplicationStage,
+  type PaymentPurpose,
   type BeginUploadInput,
   type DecideProofInput,
   type ListWaitingProofsInput,
@@ -27,6 +30,7 @@ import { appendAuditLog } from "../audit.ts";
 import type { StaffContext } from "../auth/authorization.ts";
 import { KEY_PREFIXES, proofProblem, type Files } from "../files/service.ts";
 import type { OutboxSettings } from "../notification/outbox.ts";
+import { loadPartStates } from "../reregistration/parts.ts";
 import {
   countAttemptsUpTo,
   findNewestPayment,
@@ -39,7 +43,53 @@ import {
   loadApplicationForPayment,
 } from "./repository.ts";
 
-const PURPOSE = "REGISTRATION";
+/** From the accepted result on, the fee a family pays is the registrasi ulang one. */
+function purposeOf(stage: ApplicationStage): PaymentPurpose {
+  return stage === "REREGISTRATION" || stage === "ENROLLED" ? "REREGISTRATION" : "REGISTRATION";
+}
+
+const COMMANDS = {
+  REGISTRATION: {
+    send: "UPLOAD_PAYMENT_PROOF",
+    APPROVED: "APPROVE_PAYMENT",
+    REJECTED: "REJECT_PAYMENT",
+  },
+  REREGISTRATION: {
+    send: "UPLOAD_REREGISTRATION_PROOF",
+    APPROVED: "APPROVE_REREGISTRATION_PAYMENT",
+    REJECTED: "REJECT_REREGISTRATION_PAYMENT",
+  },
+} as const satisfies Record<
+  PaymentPurpose,
+  { send: ApplicationCommand; APPROVED: ApplicationCommand; REJECTED: ApplicationCommand }
+>;
+
+type Payable = {
+  id: string;
+  stage: ApplicationStage;
+  registrationFee: number;
+  reregistrationFee: number | null;
+};
+
+/** What is owed and whether a proof may go now. The stage decides for registration, the part for registrasi ulang. */
+async function owed(db: Database, application: Payable) {
+  const purpose = purposeOf(application.stage);
+  if (purpose === "REGISTRATION") {
+    return {
+      purpose,
+      amountDue: application.registrationFee,
+      canSend: application.stage === "PAYMENT_DUE",
+    };
+  }
+  const parts = await loadPartStates(db, application.id);
+  return {
+    purpose,
+    amountDue: application.reregistrationFee,
+    canSend:
+      application.stage === "REREGISTRATION" &&
+      (parts.PAYMENT === "DUE" || parts.PAYMENT === "RETURNED"),
+  };
+}
 
 export async function loadPaymentPage(
   db: Database,
@@ -48,9 +98,10 @@ export async function loadPaymentPage(
   applicationId: string,
 ): Promise<PaymentPage> {
   const application = await mine(db, applicationId, family.userId);
+  const due = await owed(db, application);
   const [cycle, attempts] = await Promise.all([
     findCycleById(db, application.admissionCycleId),
-    listAttempts(db, application.id),
+    listAttempts(db, application.id, due.purpose),
   ]);
   const account =
     cycle?.bankName && cycle.bankAccountNumber && cycle.bankAccountHolder
@@ -67,11 +118,12 @@ export async function loadPaymentPage(
     registrationNumber: application.registrationNumber,
     schoolKey: schoolKeyOf(application),
     stage: familyStage(application.stage),
-    amountDue: application.registrationFee,
+    ...due,
     account,
     attempts: await Promise.all(
       attempts.toReversed().map(async (attempt) => ({
         id: attempt.id,
+        amountDue: attempt.amountDue,
         sentAt: attempt.sentAt.toISOString(),
         file: ProofFile.parse({ contentType: attempt.contentType, byteSize: attempt.byteSize }),
         url: await files.signDownload(attempt),
@@ -89,7 +141,7 @@ export async function beginProofUpload(
   input: BeginUploadInput,
 ): Promise<SignedUpload> {
   const application = await mine(db, input.applicationId, family.userId);
-  if (application.stage !== "PAYMENT_DUE") {
+  if (!(await owed(db, application)).canSend) {
     throw new AlreadyHandledError("This application is not waiting for a payment.");
   }
   const problem = proofProblem(input);
@@ -113,6 +165,12 @@ export async function sendProof(
   meta: RequestMeta,
   outbox: OutboxSettings,
 ) {
+  const application = await mine(db, input.applicationId, family.userId);
+  const { purpose, amountDue } = await owed(db, application);
+  if (amountDue === null) {
+    throw new AlreadyHandledError("The school has not set this fee yet.");
+  }
+  const command = COMMANDS[purpose].send;
   await runCommand(
     db,
     {
@@ -122,25 +180,25 @@ export async function sendProof(
       idempotencyKey: input.idempotencyKey,
       meta,
     },
-    "UPLOAD_PAYMENT_PROOF",
+    command,
     outbox,
     {
-      isRetry: async (earlier) => earlier.command === "UPLOAD_PAYMENT_PROOF",
-      write: async (tx, application) => {
+      isRetry: async (earlier) => earlier.command === command,
+      write: async (tx, locked) => {
         const file = await files.completeUpload(tx, {
           token: input.token,
-          applicationId: application.id,
+          applicationId: locked.id,
           userId: family.userId,
         });
         await insertPayment(tx, {
-          applicationId: application.id,
-          purpose: PURPOSE,
-          amountDue: application.registrationFee,
+          applicationId: locked.id,
+          purpose,
+          amountDue,
           method: "BANK_TRANSFER",
           fileId: file.id,
           createdByUserId: family.userId,
         });
-        return COMMAND_PAYLOADS.UPLOAD_PAYMENT_PROOF.parse({ payloadVersion: 1 });
+        return COMMAND_PAYLOADS[command].parse({ payloadVersion: 1 });
       },
     },
   );
@@ -155,6 +213,7 @@ export async function listProofQueue(
   return {
     rows: rows.map((row) => ({
       paymentId: row.paymentId,
+      purpose: row.purpose,
       applicationId: row.applicationId,
       childName: row.childName,
       registrationNumber: row.registrationNumber,
@@ -197,6 +256,7 @@ export async function openProof(
   const { row, attempt } = found;
   return {
     paymentId: row.payment.id,
+    purpose: row.payment.purpose,
     applicationId: row.payment.applicationId,
     childName: row.childName,
     registrationNumber: row.registrationNumber,
@@ -223,7 +283,7 @@ export async function decideProof(
   const found = await findPaymentForStaff(db, input.paymentId, staff.schoolKeys);
   if (!found) throw new NotFoundError("No such payment.");
 
-  const command = input.decision === "APPROVED" ? "APPROVE_PAYMENT" : "REJECT_PAYMENT";
+  const command = COMMANDS[found.payment.purpose][input.decision];
   const payload = COMMAND_PAYLOADS[command].parse({
     payloadVersion: 1,
     ...(input.reason === undefined ? {} : { reason: input.reason }),
@@ -248,7 +308,11 @@ export async function decideProof(
           if (!locked || locked.decided) {
             throw new AlreadyHandledError("This proof was already decided.");
           }
-          const newest = await findNewestPayment(tx, locked.payment.applicationId);
+          const newest = await findNewestPayment(
+            tx,
+            locked.payment.applicationId,
+            locked.payment.purpose,
+          );
           if (newest?.id !== input.paymentId) {
             throw new AlreadyHandledError("A newer proof replaced this one.");
           }
