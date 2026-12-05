@@ -5,7 +5,7 @@ import { Readable } from "node:stream";
 import { text } from "node:stream/consumers";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { GetObjectCommand, NoSuchKey, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { Encrypter } from "age-encryption";
 
 type PpdbObject = { key: string; size: number };
@@ -57,7 +57,7 @@ function exactly(size: number) {
   return new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
       seen += chunk.byteLength;
-      if (seen > size) throw new Error(`the object is longer than the ${size} bytes listed`);
+      if (seen > size) throw new Error(`the object is longer than its row's ${size} bytes`);
       controller.enqueue(chunk);
     },
     flush() {
@@ -122,19 +122,27 @@ async function copy({ key, size }: PpdbObject) {
   }
 }
 
-async function copyWithRetries(object: PpdbObject): Promise<boolean> {
+// A row whose object is gone fails the same way every try, and says nothing
+// about whether the backup bucket is up.
+type Outcome = "copied" | "failed" | "missing";
+
+async function copyWithRetries(object: PpdbObject): Promise<Outcome> {
   for (let attempt = 1; attempt <= TRIES; attempt++) {
     try {
       await copy(object);
-      return true;
+      return "copied";
     } catch (error) {
+      if (error instanceof NoSuchKey) {
+        console.error(`   FAILED ${object.key}: its files row has no object in the bucket`);
+        return "missing";
+      }
       const reason = error instanceof Error ? error.message : String(error);
       console.error(`   try ${attempt} of ${object.key} failed: ${reason}`);
       if (attempt < TRIES) await sleep(attempt * 10_000);
     }
   }
   console.error(`   FAILED ${object.key}`);
-  return false;
+  return "failed";
 }
 
 // A backup bucket that is down fails every file. Each failure costs 30 s of
@@ -153,12 +161,10 @@ await Promise.all(
         failed.push(object.key);
         continue;
       }
-      if (await copyWithRetries(object)) {
-        failuresInARow = 0;
-      } else {
-        failuresInARow++;
-        failed.push(object.key);
-      }
+      const outcome = await copyWithRetries(object);
+      if (outcome === "copied") failuresInARow = 0;
+      if (outcome === "failed") failuresInARow++;
+      if (outcome !== "copied") failed.push(object.key);
     }
   }),
 );

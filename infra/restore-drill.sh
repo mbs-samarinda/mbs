@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Restores the newest complete backup, both databases and every PPDB file the
-# night saw, into a throwaway Postgres and a throwaway S3 store. It fails
+# Restores the newest complete backup, both databases and every file its
+# `files` rows name, into a throwaway Postgres and a throwaway S3 store. It fails
 # unless every row count and every file matches what backup.sh recorded.
 #
 #   ./restore-drill.sh <path-to-age-identity> [stamp]

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# One night's backup: both databases and the PPDB bucket's files, encrypted,
-# off the VPS.
+# One night's backup: both databases and every file a `files` row names,
+# encrypted, off the VPS.
 #
 # Installed by infra/install-backup-cron.sh and run from cron. Also safe to run
 # by hand — it names every object by timestamp, so nothing is overwritten.
@@ -10,10 +10,10 @@
 #
 # One run writes, under BACKUP_BUCKET:
 #   mbs_core-<stamp>.dump.age, mbs_cms-<stamp>.dump.age
-#   files/<object key>.age    one per PPDB object, copied once and kept
+#   files/<object key>.age    one per `files` row's object, copied once and kept
 #   manifest-<stamp>.tsv.age  written last: the row counts each dump holds,
-#                             every object key and size the night saw, and
-#                             any file it could not copy
+#                             every `files` row's key and size, and any file
+#                             it could not copy
 # A manifest exists only for a night whose dumps finished, so it is what
 # restore-drill.sh looks for, and it is what pairs a dump with its files.
 #
@@ -36,10 +36,6 @@ require_images_file
 : "${AWS_ENDPOINT:?$ENV_FILE needs AWS_ENDPOINT}"
 : "${AWS_ACCESS_KEY_ID:?$ENV_FILE needs AWS_ACCESS_KEY_ID}"
 : "${AWS_ACCESS_SECRET:?$ENV_FILE needs AWS_ACCESS_SECRET}"
-: "${S3_ENDPOINT:?$ENV_FILE needs S3_ENDPOINT}"
-: "${S3_BUCKET:?$ENV_FILE needs S3_BUCKET}"
-: "${S3_ACCESS_KEY:?$ENV_FILE needs S3_ACCESS_KEY}"
-: "${S3_SECRET_KEY:?$ENV_FILE needs S3_SECRET_KEY}"
 use_aws
 
 # A second run would copy the same files twice and could prune under the first.
@@ -65,12 +61,6 @@ readonly STAMP
 SET=("mbs_core-$STAMP.dump.age" "mbs_cms-$STAMP.dump.age" "manifest-$STAMP.tsv.age")
 
 to_backup() { aws --endpoint-url "$AWS_ENDPOINT" "$@"; }
-# The API's own key, so the box holds no second credential for the bucket that
-# holds children's documents. Passed through the environment, never argv.
-from_ppdb() {
-  AWS_ACCESS_KEY_ID=$S3_ACCESS_KEY AWS_SECRET_ACCESS_KEY=$S3_SECRET_KEY \
-    AWS_DEFAULT_REGION=${S3_REGION:-us-east-1} aws --endpoint-url "$S3_ENDPOINT" "$@"
-}
 
 # Tells an outside monitor how the night went, if BACKUP_PING_URL is set. A
 # monitor that hears nothing alerts too, which covers the failures that happen
@@ -103,9 +93,10 @@ trap on_exit EXIT
 manifest=$(printf 'format\t1\nstamp\t%s\n' "$STAMP")
 
 # Dumps one database, and counts its rows from the same snapshot the dump reads,
-# so the drill can compare counts while the API keeps writing.
+# so the drill can compare counts while the API keeps writing. Lines from the
+# optional query go into the manifest too.
 dump() {
-  local db=$1 snapshot line
+  local db=$1 query=${2:-} snapshot line
   local object="s3://$BACKUP_BUCKET/$db-$STAMP.dump.age"
   echo "== $db -> $object"
   coproc SNAPSHOT { "${COMPOSE[@]}" exec -T postgres psql -U mbs -d "$db" -qAtX -v ON_ERROR_STOP=1; }
@@ -113,7 +104,7 @@ dump() {
   local pid=$SNAPSHOT_PID to=${SNAPSHOT[1]} from=${SNAPSHOT[0]}
   echo "begin isolation level repeatable read read only; select pg_export_snapshot();" >&"$to"
   read -r -t 60 snapshot <&"$from"
-  { cat "$ROOT/postgres/count-rows.sql"; echo "select 'end';"; } >&"$to"
+  { cat "$ROOT/postgres/count-rows.sql"; printf '%s\n' "$query"; echo "select 'end';"; } >&"$to"
   while read -r -t 60 line <&"$from" && [[ $line != end ]]; do
     manifest+=$'\n'$line
   done
@@ -135,20 +126,18 @@ dump() {
   echo "   ok"
 }
 
-dump mbs_core
-
-# Listed after mbs_core's snapshot. The API writes a `files` row only once its
-# object is in the bucket, and never deletes an object, so this listing holds
-# every key that dump can name.
-echo "== listing s3://$S3_BUCKET"
-objects=$(from_ppdb s3api list-objects-v2 --bucket "$S3_BUCKET" \
-  --query 'Contents[].[Key, Size]' --output text)
-[[ $objects == None ]] && objects=
-if [[ -n $objects ]] && grep -qvP '^[^\t\x00-\x1f]+\t[0-9]+$' <<<"$objects"; then
-  echo "   a key in s3://$S3_BUCKET has a tab or newline in it; this script cannot name it safely" >&2
+# The files to back up come from the `files` table in the dump's own snapshot,
+# not from listing the bucket. The API's key need not list it, the old system's
+# objects there have no row and are left out on purpose, and the dump names
+# exactly these keys. The API writes a row only once its object is in the bucket.
+dump mbs_core "select concat_ws(E'\t', 'object', object_key, byte_size) from files order by 1;"
+if grep -qvP '^(format|stamp|table)\t|^object\t[^\t\x00-\x1f]+\t[0-9]+$' <<<"$manifest"; then
+  echo "   mbs_core's snapshot sent a line that is not a row count or a files row;" \
+    "a files key with a tab or newline would do this" >&2
   exit 1
 fi
-echo "   $(grep -c . <<<"$objects" || true) objects"
+objects=$(awk -F'\t' '$1 == "object" { print $2 "\t" $3 }' <<<"$manifest")
+echo "   $(grep -c . <<<"$objects" || true) files"
 
 dump mbs_cms
 
@@ -164,9 +153,10 @@ new=$(awk -F'\t' 'NR == FNR { have[$1] = 1; next }
 echo "   $(grep -c . <<<"$new" || true) new"
 failed=
 # One Node process in the API's image copies them all. It already has the PPDB
-# key, and gets the backup key by name, never in argv. nice runs inside, since
-# renice above cannot reach a container. A copier that cannot run at all, such
-# as an older image without it, fails every file rather than the night.
+# key, which only needs to read objects, and gets the backup key by name, never
+# in argv. nice runs inside, since renice above cannot reach a container. A
+# copier that cannot run at all, such as an older image without it, fails every
+# file rather than the night.
 if [[ -n $new ]] && ! failed=$("${COMPOSE[@]}" run --rm --no-deps -T \
   -e AWS_ENDPOINT -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_DEFAULT_REGION \
   -e BACKUP_BUCKET -e BACKUP_AGE_RECIPIENT -e BACKUP_PARALLEL \
@@ -175,9 +165,6 @@ if [[ -n $new ]] && ! failed=$("${COMPOSE[@]}" run --rm --no-deps -T \
   failed=$(cut -f1 <<<"$new")
 fi
 
-if [[ -n $objects ]]; then
-  manifest+=$'\n'$(awk '{ print "object\t" $0 }' <<<"$objects")
-fi
 # The dumps are whole, so a file that would not copy keeps the night. The drill
 # names these keys, and tomorrow's run tries them again.
 if [[ -n $failed ]]; then
