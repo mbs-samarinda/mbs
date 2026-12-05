@@ -145,8 +145,15 @@ dump mbs_cms
 # keys without a copy yet are sent, which is every key on the first night and
 # the day's uploads after that.
 echo "== copying new files to s3://$BACKUP_BUCKET/files/"
-copied=$(to_backup s3api list-objects-v2 --bucket "$BACKUP_BUCKET" --prefix files/ \
-  --query 'Contents[].[Key]' --output text)
+# `s3 ls`, not `s3api list-objects-v2`: the server's aws-cli 2.31 on Python 3.14
+# cannot run any s3api list command ("badly formed help string"). It exits 1
+# when nothing is there yet, which only means no file was copied before; any
+# other failure stops the night.
+listing=$(to_backup s3 ls --recursive "s3://$BACKUP_BUCKET/files/") || {
+  status=$?
+  ((status == 1)) || exit "$status"
+}
+copied=$(sed -E 's/^[^ ]+ +[^ ]+ +[0-9]+ //' <<<"${listing:-}")
 new=$(awk -F'\t' 'NR == FNR { have[$1] = 1; next }
   NF == 2 && !(("files/" $1 ".age") in have)' \
   <(printf '%s\n' "$copied") <(printf '%s\n' "$objects"))
