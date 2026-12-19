@@ -39,9 +39,9 @@ starts:
   them and fails with the list of what is missing. Set `BOOTSTRAP_ADMIN_EMAIL`
   to your own Google address too: nothing can grant staff access before one
   administrator exists, so nothing can grant staff access without it.
-- **`apps/cms`** — Strapi's own secrets, and its own database connection.
-  Unset, Strapi quietly falls back to SQLite instead of the `mbs_cms` database
-  compose just created.
+- **`apps/cms`** — Strapi's own secrets: `APP_KEYS`, the salts, the JWT secrets
+  and `ENCRYPTION_KEY` (`openssl rand -hex 16` each). Its database connection
+  already points at the `mbs_cms` database compose just created.
 
 The rest of each file already holds a working local default.
 
