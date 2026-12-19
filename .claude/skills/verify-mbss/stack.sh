@@ -21,7 +21,7 @@
 # [run] defaults to the newest run under $MBS_VERIFY_ROOT that is still up.
 set -euo pipefail
 
-# Physical path: it is compared with /proc/<pid>/cwd, which never holds symlinks.
+# Physical path: it is compared with a process's cwd, which never holds symlinks.
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)
 ROOT=${MBS_VERIFY_ROOT:-/tmp/mbs-verify}
 PG_PORT=${PG_PORT:-55432}
@@ -68,7 +68,19 @@ resolve_run() {
   echo "$run"
 }
 
-port_busy() { ss -Htln "sport = :$1" | grep -q .; }
+# Linux has ss and /proc; macOS has neither, so lsof answers there.
+port_busy() {
+  if command -v ss >/dev/null; then ss -Htln "sport = :$1" | grep -q .
+  else lsof -nP -iTCP:"$1" -sTCP:LISTEN -t >/dev/null; fi
+}
+port_pid() {
+  if command -v ss >/dev/null; then ss -Htlnp "sport = :$1" | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2
+  else lsof -nP -iTCP:"$1" -sTCP:LISTEN -t | head -1; fi
+}
+proc_cwd() {
+  if [[ -d /proc ]]; then readlink "/proc/$1/cwd"
+  else lsof -a -p "$1" -d cwd -Fn | sed -n 's/^n//p'; fi
+}
 
 # PIDs whose working directory is $1 and whose command line matches $2.
 # Used to refuse a second next/strapi in the same app folder: they share
@@ -76,7 +88,7 @@ port_busy() { ss -Htln "sport = :$1" | grep -q .; }
 procs_in() {
   local dir=$1 pattern=$2 pid
   for pid in $(pgrep -f "$pattern" || true); do
-    if [[ $(readlink "/proc/$pid/cwd" 2>/dev/null) == "$dir" ]]; then echo "$pid"; fi
+    if [[ $(proc_cwd "$pid" 2>/dev/null) == "$dir" ]]; then echo "$pid"; fi
   done
 }
 
@@ -96,8 +108,11 @@ wait_for() {
 start_group() {
   local name=$1 dir=$2; shift 2
   # Job control is off in a script, so the subshell is no group leader and
-  # setsid makes it one in place: $! is then the new group's id.
-  (cd "$dir" && exec setsid env "$@" >>"$LOGS/$name.log" 2>&1 < /dev/null) &
+  # setsid makes it one in place: $! is then the new group's id. macOS has no
+  # setsid; perl's setpgrp makes the same group, which is all stop_group needs.
+  local leader=(setsid)
+  command -v setsid >/dev/null || leader=(perl -e 'setpgrp; exec @ARGV or die "exec $ARGV[0]: $!\n"')
+  (cd "$dir" && exec "${leader[@]}" env "$@" >>"$LOGS/$name.log" 2>&1 < /dev/null) &
   echo "$!" >"$SCRATCH/$name.pgid"
 }
 
@@ -326,7 +341,7 @@ cmd_doctor() {
   done
   port_owner() {
     local pid
-    pid=$(ss -Htlnp "sport = :$1" | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2)
+    pid=$(port_pid "$1")
     [[ -n $pid && $(ps -o pgid= -p "$pid" | tr -d ' ') == "$(cat "$SCRATCH/$2.pgid")" ]]
   }
   check "port $API_PORT owned by this run's api" port_owner "$API_PORT" api
