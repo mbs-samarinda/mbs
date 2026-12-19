@@ -21,27 +21,29 @@ live in `packages/ui/src/styles/globals.css` and, one block per owner,
 ## Getting started
 
 ```bash
-pnpm install
-docker compose up -d                    # PostgreSQL, core and CMS databases, Mailpit, the bucket
-cp apps/api/.env.example apps/api/.env
-cp apps/cms/.env.example apps/cms/.env
-DATABASE_URL=postgres://mbs:mbs_local_dev@localhost:5432/mbs_core pnpm db:migrate
-node --env-file-if-exists=apps/api/.env apps/api/scripts/ensure-bucket.ts   # the bucket and its CORS rule
-pnpm dev                                # every app at once
+pnpm setup:local     # install, .env files, compose, migrations, the bucket
+pnpm dev             # every app at once
 ```
 
-Each app reads the `.env` beside it, and each `.env.example` is the list of what
-that app needs. The two Vite apps need none. Two want real values before anything
-starts:
+`setup:local` (`scripts/setup-local.ts`) runs the same on macOS, Linux and
+Windows, and is safe to rerun. In order it runs `pnpm install`, copies each
+missing `apps/*/.env` from its `.env.example`, fills the keys that are still
+empty with local values, starts compose and waits until every service is
+healthy, applies the core migrations, and creates the bucket with its CORS
+rule. It never overwrites a value that is already set.
 
-- **`apps/api`** — `DATABASE_URL`, a `BETTER_AUTH_SECRET` of at least 32
-  characters, and a Google OAuth client id and secret. Startup validates all of
-  them and fails with the list of what is missing. Set `BOOTSTRAP_ADMIN_EMAIL`
-  to your own Google address too: nothing can grant staff access before one
-  administrator exists, so nothing can grant staff access without it.
+Each app reads the `.env` beside it, and each `.env.example` is the list of what
+that app needs. The two Vite apps need none. The values `setup:local` fills in:
+
+- **`apps/api`** — `DATABASE_URL` for the compose database, a fresh
+  `BETTER_AUTH_SECRET`, and placeholder Google OAuth credentials. The
+  placeholders let the API start, but Google sign-in needs a real client id and
+  secret. Set `BOOTSTRAP_ADMIN_EMAIL` to your own Google address too: nothing
+  can grant staff access before one administrator exists.
 - **`apps/cms`** — Strapi's own secrets: `APP_KEYS`, the salts, the JWT secrets
-  and `ENCRYPTION_KEY` (`openssl rand -hex 16` each). Its database connection
-  already points at the `mbs_cms` database compose just created.
+  and `ENCRYPTION_KEY`. Its database connection already points at the
+  `mbs_cms` database compose creates.
+- **`apps/cms` and `apps/profile`** — one shared `REVALIDATE_SECRET`.
 
 The rest of each file already holds a working local default.
 
