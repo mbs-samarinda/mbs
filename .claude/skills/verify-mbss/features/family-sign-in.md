@@ -22,11 +22,11 @@ Preconditions:
 
 - Baseline from the index. A stack that runs the parent app (`$ADMISSION_URL`).
 
-- **Email code.** Run `drive --mobile --state /tmp/family.json goto:$ADMISSION_URL/ "fill:textbox:Alamat email=siti@example.com" "click:button:Kirim kode masuk" "see:heading:Periksa email kamu" shot:code`. Read the code from `$MAIL_URL/api/v1/messages`; it is in the subject. Then run `drive --mobile --state /tmp/family.json goto:$ADMISSION_URL/masuk "fill:textbox:Alamat email=siti@example.com" "click:button:Kirim kode masuk" "fill:textbox:Kode 6 angka=<newest code>" "see:heading:Pendaftaran belum dibuka" shot:home errors`. The second run asks for a new code, because the step that waits for it lives in one browser session: fetch the newest message, not the first.
+- **Email code.** Run `drive --mobile --state $EVIDENCE/family.json goto:$ADMISSION_URL/ "fill:textbox:Alamat email=siti@example.com" "click:button:Kirim kode masuk" "see:heading:Periksa email kamu" shot:code`. Read the code from `$MAIL_URL/api/v1/messages`; it is in the subject. Then run `drive --mobile --state $EVIDENCE/family.json goto:$ADMISSION_URL/masuk "fill:textbox:Alamat email=siti@example.com" "click:button:Kirim kode masuk" "fill:textbox:Kode 6 angka=<newest code>" "see:heading:Pendaftaran belum dibuka" shot:home errors`. The second run asks for a new code, because the step that waits for it lives in one browser session: fetch the newest message, not the first.
 - **Refused code.** In place of the code above, fill `000000`. `text:Kode belum cocok` appears under the boxes, and `drive.log` shows one `http 400`.
 - **Code cap.** Ask for the same address 6 times. The sixth answers 429 and the page says 5 codes were sent. The fifth code still signs in.
 - **Deep link.** Run `drive goto:$ADMISSION_URL/?dari=profil "see:button:Kirim kode masuk" shot:guard`. `guard.url` ends with `/masuk?lanjut=%2F%3Fdari%3Dprofil`.
-- **API unreachable.** Run `stack.sh api-off`, then `drive goto:$ADMISSION_URL/ "see:heading:Server tidak bisa dihubungi" shot:down`. Run `stack.sh api-on` after.
+- **API unreachable.** Run `node .claude/skills/verify-mbss/stack.mjs api-off`, then `drive goto:$ADMISSION_URL/ "see:heading:Server tidak bisa dihubungi" shot:down`. Run `node .claude/skills/verify-mbss/stack.mjs api-on` after.
 
 ## Gotchas
 

@@ -17,12 +17,12 @@ A staff member signs in to the committee app with a Google account an administra
 
 Preconditions:
 
-- Baseline from the index. `stack.sh sim -- --staff-session kepala@mbss.sch.id` prints a `cookie:` line and creates that staff member as an administrator. Put the cookie in a Playwright storage state for `localhost` and pass it with `--state`.
+- Baseline from the index. `node .claude/skills/verify-mbss/stack.mjs sim -- --staff-session kepala@mbss.sch.id` prints a `cookie:` line and creates that staff member as an administrator. Put the cookie in a Playwright storage state for `localhost` and pass it with `--state`.
 
-- **Dashboard.** Run `drive --state /tmp/staff.json goto:$ADMIN_URL/ "see:heading:Dasbor" shot:dashboard errors`. The header shows the staff name.
+- **Dashboard.** Run `drive --state $EVIDENCE/staff.json goto:$ADMIN_URL/ "see:heading:Dasbor" shot:dashboard errors`. The header shows the staff name.
 - **Refusal at Google.** Run `drive goto:$ADMIN_URL/masuk?error=account_not_approved "see:button:Pilih akun Google lain" shot:refused`. This is the address the API sends a refused account to; Google itself is out of reach.
-- **Refusal after sign-in.** Set `is_active = false` on the row in `staff_users` (setup by SQL, say so), then run `drive --state /tmp/staff.json goto:$ADMIN_URL/ "see:heading:Akun ini belum punya akses" "click:button:Keluar" "see:button:Masuk dengan Google"`.
-- **API unreachable.** Run `stack.sh api-off`, then `drive goto:$ADMIN_URL/ "see:heading:Server tidak bisa dihubungi" shot:down`. Run `stack.sh api-on` after.
+- **Refusal after sign-in.** Set `is_active = false` on the row in `staff_users` (setup by SQL, say so), then run `drive --state $EVIDENCE/staff.json goto:$ADMIN_URL/ "see:heading:Akun ini belum punya akses" "click:button:Keluar" "see:button:Masuk dengan Google"`.
+- **API unreachable.** Run `node .claude/skills/verify-mbss/stack.mjs api-off`, then `drive goto:$ADMIN_URL/ "see:heading:Server tidak bisa dihubungi" shot:down`. Run `node .claude/skills/verify-mbss/stack.mjs api-on` after.
 
 ## Gotchas
 

@@ -18,13 +18,13 @@ A relative opens `/cek`, types the registration number and the child's NIK, and 
 
 Preconditions:
 
-- Baseline from the index, a cycle (`stack.sh sim -- cycle open`) and an application. Register one as in [Family registration](./family-registration.md); the recipe there gives NIK `6472010101010001` and, on a fresh stack, number `SMP-0001`.
+- Baseline from the index, a cycle (`node .claude/skills/verify-mbss/stack.mjs sim -- cycle open`) and an application. Register one as in [Family registration](./family-registration.md); the recipe there gives NIK `6472010101010001` and, on a fresh stack, number `SMP-0001`.
 
 - **Answer.** Run `drive --mobile goto:$ADMISSION_URL/masuk "click:link:Cek status tanpa masuk" "fill:textbox:Nomor pendaftaran=smp 1" "fill:textbox:NIK anak=6472 0101 0101 0001" "click:button:Lihat status" "see:heading:Menunggu pembayaran" shot:answer errors`. `answer.url` ends with `/cek`, and `answer.aria.txt` has no fee, no NIK and no history.
 - **Miss.** Fill a wrong NIK, then an unknown number, then `bukan nomor`. Each shows `Nomor pendaftaran dan NIK belum cocok. Periksa lagi keduanya.` and `drive.log` shows one `http 404` each.
 - **Limit.** Five wrong NIKs, then the right one: `text:Terlalu banyak percobaan` and a wait in minutes. Sign-in with a code still works.
 - **Gone.** After the answer, `goto:$ADMISSION_URL/cek` shows an empty form.
-- **Hidden decision.** `stack.sh sim -- apply SMP-0001 DECIDE` at `INTERVIEWED` changes nothing on the page.
+- **Hidden decision.** `node .claude/skills/verify-mbss/stack.mjs sim -- apply SMP-0001 DECIDE` at `INTERVIEWED` changes nothing on the page.
 - **Committee host.** `curl -i -H "Host: $STAFF_HOST" -H 'content-type: application/json' -d '{"json":{}}' $API_URL/api/rpc/public/application/checkStatus` answers 404, as any unknown path does. With `Host: $FAMILY_HOST` it answers 400.
 
 ## Gotchas
