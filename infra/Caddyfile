@@ -5,9 +5,8 @@
 # Turning the Cloudflare proxy on for any of these hosts breaks certificate
 # renewal and would need a DNS-01 challenge with an API token instead.
 #
-# {$PROFILE_APEX} keeps this file the same on `new.` and at the apex: compose
-# passes the one value both this and the profile service read. {$CMS_HOST} is
-# separate because Strapi stays on cms.mbss.sch.id through the cutover.
+# compose passes {$PROFILE_APEX}, the one value both this and the profile
+# service read. {$CMS_HOST} is separate because Strapi has its own host.
 
 {
 	email {$CADDY_EMAIL}
@@ -81,8 +80,7 @@
 	}
 }
 
-# Public wherever DNS points a name at this box, and *.new.mbss.sch.id is a wildcard.
-# Without a record, Caddy retries the certificate in the background and the other
+# Public wherever DNS points a name at this box. Without a record, Caddy retries the certificate in the background and the other
 # hosts are not affected.
 admission.{$PROFILE_APEX} {
 	import ppdb_app admission
