@@ -21,7 +21,7 @@ An editor changes a school's content in the Strapi admin and publishes it. The C
 
 Preconditions:
 
-- Baseline from the index, with `stack.sh admin` run once this run.
+- Baseline from the index, with `node .claude/skills/verify-mbss/stack.mjs admin` run once this run.
 - SMP's Pengumuman `Perubahan jam layanan tata usaha` is published. Its list row is linked by its id, `3`, on a fresh run.
 - Use one `--state "$EVIDENCE/cms-publish/state.json"` on every CMS call below, so the login carries over.
 

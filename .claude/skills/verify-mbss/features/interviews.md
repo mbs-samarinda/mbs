@@ -24,11 +24,11 @@ The committee gives each screened child an interview time on the Wawancara desk,
 Preconditions:
 
 - Baseline from the index and a staff `--state` from [Committee sign-in](./committee-sign-in.md).
-- An open cycle with a fee: `stack.sh sim -- cycle open`. The simulator's path pays a fee, so `--fee 0` makes it fail.
-- Children waiting for a time: `stack.sh sim -- --count 6 --to INTERVIEW_PENDING --school smp,smk,sma`. They have no interview mode, which the desk reads as tatap muka. `stack.sh sim -- apply <number> CHANGE_INTERVIEW_MODE` makes one daring.
+- An open cycle with a fee: `node .claude/skills/verify-mbss/stack.mjs sim -- cycle open`. The simulator's path pays a fee, so `--fee 0` makes it fail.
+- Children waiting for a time: `node .claude/skills/verify-mbss/stack.mjs sim -- --count 6 --to INTERVIEW_PENDING --school smp,smk,sma`. They have no interview mode, which the desk reads as tatap muka. `node .claude/skills/verify-mbss/stack.mjs sim -- apply <number> CHANGE_INTERVIEW_MODE` makes one daring.
 - A family `--state`: sign in as the child's account. Its address is `select u.email from applications a join "user" u on u.id = a.created_by_user_id where a.registration_number = '<number>'`. Add `wait:4000` before the `code:` step, because the code can reach Mailpit a moment after the page asks for it.
 
-- **Schedule one.** `drive --state /tmp/staff.json goto:$ADMIN_URL/wawancara "see:heading:Jadwalkan wawancara" "fill:textbox:Tempat Tulis tempatnya, supaya keluarga tahu harus datang ke mana.=Ruang tamu" ...`: field names include their hint, so read them from a `shot`'s `.aria.txt`. Without a place, `Simpan jadwal` shows the error under `Tempat`. A save shows `Jadwal tersimpan. Keluarga sudah dikirimi email.` and the desk opens the next child.
+- **Schedule one.** `drive --state $EVIDENCE/staff.json goto:$ADMIN_URL/wawancara "see:heading:Jadwalkan wawancara" "fill:textbox:Tempat Tulis tempatnya, supaya keluarga tahu harus datang ke mana.=Ruang tamu" ...`: field names include their hint, so read them from a `shot`'s `.aria.txt`. Without a place, `Simpan jadwal` shows the error under `Tempat`. A save shows `Jadwal tersimpan. Keluarga sudah dikirimi email.` and the desk opens the next child.
 - **Schedule many.** `click:checkbox:Pilih <name>` for each, then `click:button:Mulai, tanggal`, `click:button:<Hari>, <d> Desember 2026` (the calendar names days in Indonesian, today starts with `Hari ini, `), `fill:textbox:Mulai, jam=09.00`, and `click:button:Simpan <n> jadwal`. A daring child without a link shows `Wawancara daring perlu tautan`.
 - **Reschedule.** Open the child on `Hari ini` or `Mendatang`, `click:button:Ubah jadwal`, change the time, `click:button:Simpan jadwal`. The pane's `Riwayat jadwal` shows both rows. Two `interviews` rows exist and the first is unchanged.
 - **Attendance and a note.** Schedule the child two minutes ahead and wait past that time, then reload the pane: `Catat hasil` is hidden before it. `fill:textbox:Catatan untuk panitia=...`, `click:button:Simpan catatan`, then `click:button:Catat hasil` and `click:button:Hadir`. The family's page reads `Menunggu pengumuman` with the message and not the note.
@@ -38,5 +38,5 @@ Preconditions:
 ## Gotchas
 
 - `Hari ini` also holds any earlier interview nobody recorded, marked `Sudah lewat, belum dicatat`, so a missed one never drops out of every tab.
-- `stack.sh sim -- apply <number> SCHEDULE_INTERVIEW` moves the stage but writes no `interviews` row, so the desk and the family card do not show it. Schedule through the desk or the API.
+- `node .claude/skills/verify-mbss/stack.mjs sim -- apply <number> SCHEDULE_INTERVIEW` moves the stage but writes no `interviews` row, so the desk and the family card do not show it. Schedule through the desk or the API.
 - Rows written to the history tables cannot be edited. A fixture such as a very long name needs `select correct_history('<why>')` in the same transaction, on the throwaway database only.

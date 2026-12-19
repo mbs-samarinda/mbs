@@ -22,7 +22,7 @@ One profile app serves four sites. The apex is Madina Boarding School, the umbre
 
 Preconditions:
 
-- Baseline from the index. `stack.sh doctor` passes.
+- Baseline from the index. `node .claude/skills/verify-mbss/stack.mjs doctor` passes.
 
 - **Apex home.** Open the apex. Run `drive goto:$APEX_URL/ "text:Madina Boarding School" shot:apex`. Status 200, and the header and title name Madina Boarding School.
 - **Each school.** Open each subdomain. Run `drive goto:$SMP_URL/ "text:SMP Islam Terpadu Madina" shot:smp goto:$SMK_URL/ "text:SMK Terpadu Madina" shot:smk goto:$SMA_URL/ "text:SMA Madina Citra Insani" shot:sma`. Each page names only its own school in the title and footer, and the screenshots show different palettes.

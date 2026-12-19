@@ -36,22 +36,40 @@
 // --state loads and saves cookies, so a CMS login survives between runs.
 // Everything printed to the console or failing over the network goes to
 // <out>/drive.log alongside each step.
-import { appendFileSync, existsSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, dirname, isAbsolute, join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const WIN = process.platform === "win32";
 
 // The global Playwright, not a repo dependency: nothing in the workspace ships
 // it, and adding one for verification alone is not worth the install. Found
 // through the `playwright` command, because the repo's Node (fnm, per .nvmrc)
-// is not the Node it was installed under.
+// is not the Node it was installed under. npm links that command to the
+// package on POSIX; on Windows it is a playwright.cmd shim beside node_modules.
 const cliOnPath = (process.env.PATH ?? "")
   .split(delimiter)
-  .map((dir) => join(dir, "playwright"))
+  .map((dir) => join(dir, WIN ? "playwright.cmd" : "playwright"))
   .find((file) => existsSync(file));
 const playwrightPath =
   process.env.PLAYWRIGHT_MODULE ??
-  (cliOnPath ? join(dirname(realpathSync(cliOnPath)), "index.mjs") : "playwright");
-const { chromium, devices } = await import(playwrightPath);
+  (cliOnPath
+    ? WIN
+      ? join(dirname(cliOnPath), "node_modules/playwright/index.mjs")
+      : join(dirname(realpathSync(cliOnPath)), "index.mjs")
+    : "playwright");
+// import() takes a URL, and a Windows path such as C:\... is not one.
+const { chromium, devices } = await import(
+  isAbsolute(playwrightPath) ? pathToFileURL(playwrightPath).href : playwrightPath
+);
 
 const args = process.argv.slice(2);
 const flag = (name) => {
@@ -78,15 +96,34 @@ const log = (line) => {
   appendFileSync(logFile, `${new Date().toISOString()} ${line}\n`);
 };
 
-// The installed headless-shell build lags this Playwright, but the full
-// Chromium in the cache runs headless fine. Newest one wins.
-const cache = join(homedir(), ".cache/ms-playwright");
+// The installed headless-shell build can lag this Playwright, but the full
+// Chromium in the cache runs headless fine. Newest one wins. With no full
+// Chromium, Playwright picks its own browser.
+const cache =
+  process.env.PLAYWRIGHT_BROWSERS_PATH ??
+  {
+    darwin: join(homedir(), "Library/Caches/ms-playwright"),
+    win32: join(process.env.LOCALAPPDATA ?? homedir(), "ms-playwright"),
+  }[process.platform] ??
+  join(homedir(), ".cache/ms-playwright");
 const chromiumDir = existsSync(cache)
   ? readdirSync(cache)
       .filter((d) => /^chromium-\d+$/.test(d))
-      .sort((a, b) => Number(b.split("-")[1]) - Number(a.split("-")[1]))[0]
+      .toSorted((a, b) => Number(b.split("-")[1]) - Number(a.split("-")[1]))[0]
   : undefined;
-const executablePath = chromiumDir ? join(cache, chromiumDir, "chrome-linux64/chrome") : undefined;
+const executablePath = chromiumDir
+  ? [
+      "chrome-linux64/chrome",
+      "chrome-linux/chrome",
+      "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+      "chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+      "chrome-mac/Chromium.app/Contents/MacOS/Chromium",
+      "chrome-win64/chrome.exe",
+      "chrome-win/chrome.exe",
+    ]
+      .map((file) => join(cache, chromiumDir, file))
+      .find((file) => existsSync(file))
+  : undefined;
 
 const browser = await chromium.launch({ executablePath });
 const context = await browser.newContext({
@@ -248,8 +285,7 @@ for (const [n, step] of args.entries()) {
       );
       if (shown) await target.click();
       log(shown ? "  clicked" : "  not shown, skipped");
-    }
-    else if (cmd === "fill") {
+    } else if (cmd === "fill") {
       const [target, value] = split(rest, "=");
       await byRole(target).fill(value);
     } else if (cmd === "code") {
