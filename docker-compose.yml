@@ -39,7 +39,8 @@ services:
     volumes:
       - bucket-data:/data
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8333/ >/dev/null"]
+      # The root answers 403 once credentials are set; /healthz needs none.
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8333/healthz >/dev/null"]
       interval: 5s
       timeout: 3s
       retries: 20
